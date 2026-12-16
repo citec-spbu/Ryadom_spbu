@@ -30,13 +30,15 @@ test('Form has independent author-owned fields with no boilerplate', async () =>
 });
 
 test('Server preserves author text, validates limits and accepts empty sections', async () => {
-  const source = await get('src/modules/practices/server/demo-practices.ts');
+  const file = 'src/modules/practices/server/demo-practices.ts';
+  const source = await get(file);
+  const requireFromSource = createRequire(path.join(root, file));
   const transpiled = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
   } }).outputText;
   const module = { exports: {} };
   const context = { module, exports: module.exports,
-    require: id => id === '../lib/kinds' ? { practiceKindLabels: { breathing: 'Дыхание' } } : require(id),
+    require: id => id === '../lib/kinds' ? { practiceKindLabels: { breathing: 'Дыхание' } } : requireFromSource(id),
   };
   vm.runInNewContext(transpiled, context);
   const { parsePracticeDraft } = module.exports;
@@ -48,6 +50,9 @@ test('Server preserves author text, validates limits and accepts empty sections'
   const empty = parsePracticeDraft(base);
   assert.equal(empty.beforeStart, undefined);
   assert.equal(empty.important, undefined);
+  assert.equal(parsePracticeDraft({ ...base, videoUrl: 'https://example.org/video.mp4' }).videoUrl,
+    'https://example.org/video.mp4');
+  assert.equal(parsePracticeDraft({ ...base, videoUrl: 'https://youtube.com.example.org/watch?v=abcdefghijk' }), null);
   assert.equal(parsePracticeDraft({ ...base, important: 1 }), null);
   assert.equal(parsePracticeDraft({ ...base, beforeStart: 'x'.repeat(2001) }), null);
 });

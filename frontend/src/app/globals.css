@@ -392,3 +392,27 @@ body, .siteHeader, .ssoPage { font-family: var(--ui-font); }
   .ryFooterConsents { margin-top: 20px; }
 }
 /* RYADOM_GLOBAL_FOOTER_END */
+
+.contentVideo {
+  margin-block: 20px;
+}
+
+.contentVideo video,
+.contentVideo iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 12px;
+  background: #101010;
+}
+
+.contentVideo iframe {
+  min-height: 200px;
+}
+
+.contentVideo a {
+  display: inline-block;
+  margin-top: 8px;
+  text-decoration: underline;
+}

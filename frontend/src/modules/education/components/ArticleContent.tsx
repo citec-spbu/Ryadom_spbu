@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react';
+import { createElement, type CSSProperties, type ReactNode } from 'react';
+import { VideoPlayer } from '@/modules/video/VideoPlayer';
+import { articleVideoUrl } from '../lib/article-video';
+import { articleMarkupNodes, hasArticleMarkup, isArticleUrl, isHiddenArticleNode } from '../lib/article-markup';
 
 type Block =
   | { type: 'heading'; level: number; text: string }
@@ -6,13 +9,10 @@ type Block =
   | { type: 'unordered-list'; items: string[] }
   | { type: 'ordered-list'; items: string[] }
   | { type: 'blockquote'; text: string }
-  | { type: 'code'; text: string };
+  | { type: 'code'; text: string }
+  | { type: 'video'; url: string };
 
-function isSafeHref(href: string) {
-  return href.startsWith('/') || href.startsWith('#') || /^https?:\/\//i.test(href) || /^mailto:/i.test(href);
-}
-
-function renderInline(text: string): ReactNode[] {
+function renderMarkdownInline(text: string): ReactNode[] {
   const tokenPattern = /(\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
   const parts = text.split(tokenPattern).filter(Boolean);
 
@@ -20,7 +20,7 @@ function renderInline(text: string): ReactNode[] {
     const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (link) {
       const [, label, href] = link;
-      if (!isSafeHref(href)) {
+      if (!isArticleUrl(href)) {
         return <span key={index}>{label}</span>;
       }
 
@@ -48,6 +48,47 @@ function renderInline(text: string): ReactNode[] {
   });
 }
 
+const inlineTags = new Set(['strong', 'b', 'em', 'i', 'u', 'span', 'code', 'sub', 'sup', 's', 'br']);
+
+function safeTextStyle(source: string | undefined): CSSProperties {
+  const style: CSSProperties = {};
+  for (const declaration of source?.toLowerCase().split(';') ?? []) {
+    const [property, value] = declaration.split(':').map(part => part.trim());
+    if (property === 'font-weight' && (value === 'bold' || value === 'normal')) style.fontWeight = value;
+    if (property === 'font-style' && (value === 'italic' || value === 'normal')) style.fontStyle = value;
+    if (property === 'text-decoration' && (value === 'underline' || value === 'line-through')) style.textDecoration = value;
+  }
+  return style;
+}
+
+function renderInline(text: string): ReactNode {
+  if (!hasArticleMarkup(text)) return renderMarkdownInline(text);
+
+  function render(node: ReturnType<typeof articleMarkupNodes>[number], key: number): ReactNode {
+    if ('value' in node) return node.value;
+    if (!('tagName' in node) || isHiddenArticleNode(node)) return null;
+
+    const attribute = (name: string) => node.attrs.find(item => item.name === name)?.value;
+    const children = node.childNodes.map(render);
+    if (node.tagName === 'img') {
+      const src = attribute('src');
+      return src && isArticleUrl(src, true)
+        ? <img key={key} src={src} alt={attribute('alt') ?? ''} loading="lazy"
+            referrerPolicy="no-referrer" style={{ maxWidth: '100%', height: 'auto' }} />
+        : null;
+    }
+    if (node.tagName === 'a') {
+      const href = attribute('href');
+      return href && isArticleUrl(href) ? <a key={key} href={href}>{children}</a> : <span key={key}>{children}</span>;
+    }
+    if (node.tagName === 'br') return <br key={key} />;
+    if (!inlineTags.has(node.tagName)) return <span key={key}>{children}</span>;
+    return createElement(node.tagName, { key, style: safeTextStyle(attribute('style')) }, children);
+  }
+
+  return articleMarkupNodes(text).map((node, key) => 'value' in node ? renderMarkdownInline(node.value) : render(node, key));
+}
+
 function parseMarkdown(body: string): Block[] {
   const lines = body.replace(/\r\n/g, '\n').split('\n');
   const blocks: Block[] = [];
@@ -70,6 +111,13 @@ function parseMarkdown(body: string): Block[] {
       }
       if (index < lines.length) index += 1;
       blocks.push({ type: 'code', text: code.join('\n') });
+      continue;
+    }
+
+    const videoUrl = articleVideoUrl(line);
+    if (videoUrl !== undefined) {
+      blocks.push({ type: 'video', url: videoUrl });
+      index += 1;
       continue;
     }
 
@@ -119,6 +167,7 @@ function parseMarkdown(body: string): Block[] {
       !/^>\s?/.test(lines[index]) &&
       !/^[-*+]\s+/.test(lines[index]) &&
       !/^\d+\.\s+/.test(lines[index]) &&
+      articleVideoUrl(lines[index]) === undefined &&
       !lines[index].trim().startsWith('```')
     ) {
       paragraph.push(lines[index].trim());
@@ -130,7 +179,7 @@ function parseMarkdown(body: string): Block[] {
   return blocks;
 }
 
-export function ArticleContent({ body }: { body: string }) {
+export function ArticleContent({ body, title = 'Статья' }: { body: string; title?: string }) {
   const blocks = parseMarkdown(body);
 
   return (
@@ -155,6 +204,10 @@ export function ArticleContent({ body }: { body: string }) {
 
         if (block.type === 'code') {
           return <pre key={index}><code>{block.text}</code></pre>;
+        }
+
+        if (block.type === 'video') {
+          return <VideoPlayer key={index} url={block.url} title={title} />;
         }
 
         return <p key={index}>{renderInline(block.text)}</p>;

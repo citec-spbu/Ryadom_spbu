@@ -30,6 +30,7 @@ type Article struct {
 	Type            string     `gorm:"column:type"`
 	Title           string     `gorm:"column:title"`
 	Summary         string     `gorm:"column:summary"`
+	VideoURL        *string    `gorm:"column:video_url"`
 	ImageURL        *string    `gorm:"column:image_url"`
 	CategoryID      int64      `gorm:"column:category_id"`
 	Category        Category   `gorm:"foreignKey:CategoryID"`

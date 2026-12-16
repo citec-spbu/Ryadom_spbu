@@ -15,9 +15,15 @@ func PreviewFromPractice(practice core.Practice) PracticePreviewResponse {
 }
 
 func DetailFromPractice(practice core.Practice) PracticeDetailResponse {
+	videoURLs := practice.VideoURLs
+	if len(videoURLs) == 0 && practice.VideoURL != nil {
+		videoURLs = []string{*practice.VideoURL}
+	}
 	return PracticeDetailResponse{
 		PracticePreviewResponse: PreviewFromPractice(practice),
 		Steps:                   append([]string{}, practice.Steps...),
+		VideoURL:                practice.VideoURL,
+		VideoURLs:               videoURLs,
 		Boundaries:              append([]string{}, practice.Boundaries...),
 		BeforeStart:             practice.BeforeStart,
 		Important:               practice.Important,

@@ -17,6 +17,8 @@ type PracticePreviewResponse struct {
 
 type PracticeDetailResponse struct {
 	PracticePreviewResponse
+	VideoURL    *string  `json:"videoUrl,omitempty"`
+	VideoURLs   []string `json:"videoUrls,omitempty"`
 	Steps       []string `json:"steps"`
 	Boundaries  []string `json:"boundaries"`
 	BeforeStart string   `json:"beforeStart,omitempty"`

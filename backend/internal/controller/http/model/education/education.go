@@ -21,6 +21,7 @@ type MaterialPreviewResponse struct {
 
 type MaterialDetailResponse struct {
 	MaterialPreviewResponse
+	VideoURL   *string          `json:"videoUrl,omitempty"`
 	Body       string           `json:"body"`
 	Sources    []SourceResponse `json:"sources"`
 	Author     string           `json:"author"`

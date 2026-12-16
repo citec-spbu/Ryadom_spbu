@@ -12,7 +12,9 @@ const frontendRoot = path.resolve(import.meta.dirname, '..');
 const kindLabels = { breathing: 'Дыхание', grounding: 'Заземление', stress: 'Стресс', mindfulness: 'Осознанность', checklist: 'Чек-лист' };
 
 async function loadTs(relativePath, mocks = {}, workingDir = frontendRoot) {
-  const text = await readFile(path.join(frontendRoot, relativePath), 'utf8');
+  const file = path.join(frontendRoot, relativePath);
+  const text = await readFile(file, 'utf8');
+  const requireFromSource = createRequire(file);
   const result = ts.transpileModule(text, {
     fileName: relativePath,
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
@@ -22,7 +24,7 @@ async function loadTs(relativePath, mocks = {}, workingDir = frontendRoot) {
   assert.equal(errors.length, 0, `TypeScript syntax of ${relativePath}`);
   const module = { exports: {} };
   const sandbox = { exports: module.exports, module, process: { cwd: () => workingDir, pid: process.pid },
-    require: id => id in mocks ? mocks[id] : require(id), console, Buffer };
+    require: id => id in mocks ? mocks[id] : requireFromSource(id), console, Buffer };
   vm.runInNewContext(result.outputText, sandbox, { filename: relativePath });
   return module.exports;
 }
@@ -63,7 +65,8 @@ test('создание -> рецензирование -> публикация, 
       './demo-practices': mod,
     });
     const params = new URLSearchParams({ q: 'мягкое паузы', kind: 'breathing' });
-    const draft = mod.parsePracticeDraft(valid);
+    const videoUrls = ['https://example.org/practice.mp4', 'https://youtu.be/abcdefghijk'];
+    const draft = mod.parsePracticeDraft({ ...valid, videoUrls });
     const submitted = await mod.submitPractice('consultant.demo', draft);
     assert.equal(submitted.status, 'pending');
     assert.equal((await mod.listPublishedPractices()).length, 0);
@@ -74,7 +77,10 @@ test('создание -> рецензирование -> публикация, 
     assert.equal((await mod.decidePractice(submitted.id, 'approved')).status, 'approved');
     assert.equal((await mod.listPublishedPractices()).length, 1);
     assert.equal((await mod.getPublishedPractice(submitted.practice.slug)).title, valid.title);
-    assert.equal((await catalog.getDemoPractice(submitted.practice.slug)).title, valid.title);
+    const published = await catalog.getDemoPractice(submitted.practice.slug);
+    assert.equal(published.title, valid.title);
+    assert.deepEqual(Array.from(published.videoUrls), videoUrls);
+    assert.equal(published.videoUrl, videoUrls[0]);
     assert.equal((await catalog.getDemoPracticeList(params)).total, 2);
     assert.equal((await mod.listPendingPractices()).length, 0);
     assert.equal(await mod.decidePractice(submitted.id, 'rejected'), null);

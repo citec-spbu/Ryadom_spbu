@@ -30,6 +30,7 @@ func DetailFromArticle(article core.Article) MaterialDetailResponse {
 	return MaterialDetailResponse{
 		MaterialPreviewResponse: PreviewFromArticle(article),
 		Body:                    article.Body,
+		VideoURL:                article.VideoURL,
 		Sources:                 sources,
 		Author:                  article.Author,
 		Reviewer:                article.Reviewer,

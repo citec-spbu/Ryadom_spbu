@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { VideoPlayers } from '@/modules/video/VideoPlayer';
 import { RoleGate } from '@/modules/auth/components/RoleGate';
 import { practiceKindLabels } from '../lib/kinds';
 import type { Practice } from '../model/types';
@@ -41,6 +42,7 @@ export function PracticeReviewQueue() {
         <h3>{practice.title}</h3>
         <small>{practiceKindLabels[practice.kind]} · {practice.durationMinutes} мин · {new Date(createdAt).toLocaleDateString('ru-RU')}</small>
         <p>{practice.summary}</p>
+        <VideoPlayers urls={practice.videoUrls} legacyUrl={practice.videoUrl} title={practice.title} />
         <strong>Шаги:</strong><ol>{practice.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
         {(practice.beforeStart?.trim() || practice.boundaries?.length) ? <>
           <strong>Перед началом:</strong>

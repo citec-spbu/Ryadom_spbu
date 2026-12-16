@@ -33,6 +33,8 @@ type Practice struct {
 	Steps             []string   `gorm:"column:steps;type:jsonb;serializer:json"`
 	Boundaries        []string   `gorm:"column:boundaries;type:jsonb;serializer:json"`
 	DurationEstimated bool       `gorm:"column:duration_estimated"`
+	VideoURL          *string    `gorm:"column:video_url"`
+	VideoURLs         []string   `gorm:"column:video_urls;type:jsonb;serializer:json"`
 	BeforeStart       string     `gorm:"column:before_start"`
 	Important         string     `gorm:"column:important"`
 	Status            string     `gorm:"column:status"`

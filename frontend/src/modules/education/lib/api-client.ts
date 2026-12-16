@@ -18,7 +18,7 @@ export function preview(value:unknown):MaterialPreview {
 }
 export function list(value:unknown):{items:MaterialPreview[];total:number}{const v=record(value);return {items:objectArr(v.items).map(preview),total:typeof v.total==='number'?v.total:0};}
 export function detail(value:unknown):MaterialDetail{const o=record(value);const p=preview(o);if(typeof o.body!=='string')throw new PublicApiError(502);
- return {...p,body:o.body,reviewedAt:typeof o.reviewedAt==='string'?o.reviewedAt:undefined,
+ return {...p,body:o.body,videoUrl:typeof o.videoUrl==='string'?o.videoUrl:undefined,reviewedAt:typeof o.reviewedAt==='string'?o.reviewedAt:undefined,
  sources:objectArr(o.sources).map(x=>{const s=record(x);return {title:text(s.title),url:text(s.url)};}).filter(x=>x.title&&/^https?:\/\//.test(x.url))};}
 export function filters(value:unknown):FilterOptions {const v=record(value);return {types:['article'],categories:objectArr(v.categories).map(x=>{const o=record(x);return {slug:text(o.slug),name:text(o.name)}}).filter(x=>x.slug),
  tags:objectArr(v.tags).map(x=>{const o=record(x);return {slug:text(o.slug),name:text(o.name)}}).filter(x=>x.slug)};}

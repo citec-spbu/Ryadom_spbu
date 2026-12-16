@@ -19,7 +19,8 @@ test('an author alone can change/delete their articles, and editing withdraws pu
   const directory = await mkdtemp(path.join(tmpdir(), 'ryadom-my-articles-'));
   try {
     process.chdir(directory);
-    const article = await createSubmission('article', a, 'Оригинальный заголовок', 'Образец текста для проверки редакторской формы.');
+    const videoUrl = 'https://example.org/article.mp4';
+    const article = await createSubmission('article', a, 'Оригинальный заголовок', 'Образец текста для проверки редакторской формы.', videoUrl);
     const other = await createSubmission('article', b, 'Чужая публикация', 'Содержимое второй авторской статьи для теста.');
     const wall = await createSubmission('wall', a, '', 'Анонимная запись в раздел накопилось.');
     assert.equal((await listOwnArticles(a)).length, 1);
@@ -34,10 +35,15 @@ test('an author alone can change/delete their articles, and editing withdraws pu
     const edited = await reviseOwnArticle(a, article.id, 'Изменённая авторская статья', 'Новый текст, требующий дополнительной проверки.');
     assert.equal(edited?.status, 'pending');
     assert.equal(edited?.title, 'Изменённая авторская статья');
+    assert.equal(edited?.videoUrl, videoUrl);
     assert.equal((await listApprovedArticles()).length, 0, 'an edited published article must disappear from public catalog pending review');
     assert.equal((await listForReview('article')).length, 2, 'edit must return article to existing review queue');
     await reviewSubmission('article', article.id, 'approved');
     assert.equal((await listApprovedArticles()).length, 1);
+    assert.equal((await listApprovedArticles())[0].videoUrl, videoUrl);
+    await reviseOwnArticle(a, article.id, edited.title, edited.body, null);
+    await reviewSubmission('article', article.id, 'approved');
+    assert.equal((await listApprovedArticles())[0].videoUrl, undefined);
     assert.equal(await deleteOwnArticle(a, article.id), true);
     assert.equal(await deleteOwnArticle(a, article.id), false);
     assert.equal((await listOwnArticles(a)).length, 0);
@@ -57,7 +63,7 @@ test('author management and meeting deletion routes check server-side ownership 
   const eventCard = await read('src/modules/events/components/EventCard.tsx');
   assert.match(index, /view'\) === 'mine'/);
   assert.match(index, /listOwnArticles\(author\)/);
-  assert.match(route, /reviseOwnArticle\(user, id, title, body\)/);
+  assert.match(route, /reviseOwnArticle\(user, id, title, body,/);
   assert.match(route, /deleteOwnArticle\(user, id\)/);
   assert.match(route, /hasRole\(user, 'consultant'\)/);
   assert.match(meetingRoute, /removeMeetingForUser\(user, id, participationOnly\)/);

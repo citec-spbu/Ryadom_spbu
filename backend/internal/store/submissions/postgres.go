@@ -18,6 +18,7 @@ type Submission struct {
 	AuthorID   string
 	AuthorName string
 	Title      string
+	VideoURL   *string
 	Body       string
 	Status     string
 	CreatedAt  time.Time
@@ -35,7 +36,7 @@ func New(db *sql.DB) *Store {
 func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submission, error) {
 	query := `
 		SELECT s.id::text, s.kind, s.author_id::text, u.display_name, COALESCE(s.title, ''),
-		       s.body, s.status, s.created_at, s.revision
+		       s.body, s.video_url, s.status, s.created_at, s.revision
 		FROM content_submissions s JOIN auth_users u ON u.id = s.author_id
 		WHERE s.kind = $1`
 	args := []any{kind}
@@ -61,7 +62,7 @@ func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submissi
 	for rows.Next() {
 		var item Submission
 		if err := rows.Scan(&item.ID, &item.Kind, &item.AuthorID, &item.AuthorName,
-			&item.Title, &item.Body, &item.Status, &item.CreatedAt, &item.Revision); err != nil {
+			&item.Title, &item.Body, &item.VideoURL, &item.Status, &item.CreatedAt, &item.Revision); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -69,16 +70,16 @@ func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submissi
 	return items, rows.Err()
 }
 
-func (s *Store) Create(ctx context.Context, kind, userID, title, body string) (string, error) {
+func (s *Store) Create(ctx context.Context, kind, userID, title, body string, videoURL *string) (string, error) {
 	var id string
 	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO content_submissions (kind, author_id, title, body)
-		VALUES ($1, $2::bigint, NULLIF($3, ''), $4) RETURNING id::text`,
-		kind, userID, title, body).Scan(&id)
+		INSERT INTO content_submissions (kind, author_id, title, body, video_url)
+		VALUES ($1, $2::bigint, NULLIF($3, ''), $4, $5) RETURNING id::text`,
+		kind, userID, title, body, videoURL).Scan(&id)
 	return id, err
 }
 
-func (s *Store) ReviseArticle(ctx context.Context, id, userID, title, body string) error {
+func (s *Store) ReviseArticle(ctx context.Context, id, userID, title, body string, videoURL *string, replaceVideo bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -89,9 +90,9 @@ func (s *Store) ReviseArticle(ctx context.Context, id, userID, title, body strin
 	err = tx.QueryRowContext(ctx, `
 		UPDATE content_submissions
 		SET title = $3, body = $4, status = 'pending', reviewed_by = NULL, reviewed_at = NULL,
-		    revision = revision + 1
+		    revision = revision + 1, video_url = CASE WHEN $5 THEN $6 ELSE video_url END
 		WHERE id = $1::uuid AND kind = 'article' AND author_id = $2::bigint
-		RETURNING material_id`, id, userID, title, body).Scan(&materialID)
+		RETURNING material_id`, id, userID, title, body, replaceVideo, videoURL).Scan(&materialID)
 	if err != nil {
 		return err
 	}
@@ -139,11 +140,11 @@ func (s *Store) Review(ctx context.Context, kind, id, reviewerID, status string,
 	var item Submission
 	var materialID sql.NullInt64
 	err = tx.QueryRowContext(ctx, `
-		SELECT s.author_id::text, u.display_name, COALESCE(s.title, ''), s.body, s.material_id, s.revision
+		SELECT s.author_id::text, u.display_name, COALESCE(s.title, ''), s.body, s.video_url, s.material_id, s.revision
 		FROM content_submissions s JOIN auth_users u ON u.id = s.author_id
 		WHERE s.id = $1::uuid AND s.kind = $2 AND s.status = 'pending'
 		FOR UPDATE OF s`, id, kind).
-		Scan(&item.AuthorID, &item.AuthorName, &item.Title, &item.Body, &materialID, &item.Revision)
+		Scan(&item.AuthorID, &item.AuthorName, &item.Title, &item.Body, &item.VideoURL, &materialID, &item.Revision)
 	if err != nil {
 		return err
 	}
@@ -176,19 +177,21 @@ func publishArticle(
 		Scan(&reviewer); err != nil {
 		return err
 	}
-	summary := []rune(strings.Join(strings.Fields(item.Body), " "))
+	text := strings.Join(strings.Fields(articleText(item.Body)), " ")
+	summary := []rune(text)
 	if len(summary) > 200 {
 		summary = summary[:200]
 	}
-	duration := (utf8.RuneCountInString(item.Body) + 899) / 900
+	duration := max(1, (utf8.RuneCountInString(text)+899)/900)
 
 	if materialID.Valid {
 		_, err := tx.ExecContext(ctx, `
 			UPDATE materials
 			SET title = $2, summary = $3, body = $4, duration_minutes = $5, author = $6,
-			    reviewer = $7, reviewed_at = $8, status = 'published', published_at = $8, updated_at = $8
+			    reviewer = $7, reviewed_at = $8, status = 'published', published_at = $8, updated_at = $8,
+			    video_url = $9
 			WHERE id = $1`, materialID.Int64, item.Title, string(summary), item.Body, duration,
-			item.AuthorName, reviewer, reviewedAt)
+			item.AuthorName, reviewer, reviewedAt, item.VideoURL)
 		return err
 	}
 
@@ -203,10 +206,10 @@ func publishArticle(
 	err := tx.QueryRowContext(ctx, `
 		INSERT INTO materials
 		    (slug, type, title, summary, category_id, duration_minutes, body, author, reviewer,
-		     reviewed_at, status, published_at)
-		VALUES ($1, 'article', $2, $3, $4, $5, $6, $7, $8, $9, 'published', $9)
+		     reviewed_at, status, published_at, video_url)
+		VALUES ($1, 'article', $2, $3, $4, $5, $6, $7, $8, $9, 'published', $9, $10)
 		RETURNING id`, "article-"+id, item.Title, string(summary), categoryID, duration, item.Body,
-		item.AuthorName, reviewer, reviewedAt).Scan(&newMaterialID)
+		item.AuthorName, reviewer, reviewedAt, item.VideoURL).Scan(&newMaterialID)
 	if err != nil {
 		return err
 	}

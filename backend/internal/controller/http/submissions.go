@@ -27,6 +27,7 @@ type submissionResponse struct {
 	AuthorID   string    `json:"authorId,omitempty"`
 	AuthorName string    `json:"authorName,omitempty"`
 	Title      string    `json:"title,omitempty"`
+	VideoURL   *string   `json:"videoUrl,omitempty"`
 	Body       string    `json:"body"`
 	Status     string    `json:"status,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
@@ -88,6 +89,7 @@ func (c *submissionsController) list(ctx *fiber.Ctx) error {
 		}
 		if kind == "article" {
 			response.Title = item.Title
+			response.VideoURL = item.VideoURL
 			response.AuthorID = item.AuthorID
 			response.AuthorName = item.AuthorName
 			if view == "queue" {
@@ -119,7 +121,15 @@ func (c *submissionsController) create(ctx *fiber.Ctx) error {
 		return invalidSubmissionContent(ctx)
 	}
 
-	id, err := c.store.Create(ctx.UserContext(), kind, user.ID, title, body)
+	var videoURL *string
+	if kind == "article" {
+		videoURL, valid = optionalVideoURL(input["videoUrl"])
+		if !valid || !validArticleVideos(body) {
+			return invalidVideoURL(ctx)
+		}
+	}
+
+	id, err := c.store.Create(ctx.UserContext(), kind, user.ID, title, body, videoURL)
 	if err != nil {
 		return c.router.writeServiceError(ctx, err)
 	}
@@ -142,11 +152,13 @@ func (c *submissionsController) update(ctx *fiber.Ctx) error {
 	}
 	_, editsTitle := input["title"]
 	_, editsBody := input["body"]
+	rawVideo, editsVideo := input["videoUrl"]
 	_, reviews := input["status"]
-	if (editsTitle || editsBody) && reviews {
+	editsContent := editsTitle || editsBody || (kind == "article" && editsVideo)
+	if editsContent && reviews {
 		return writeError(ctx, fiber.StatusBadRequest, "invalid_request", "Используйте отдельный запрос для редактирования или проверки")
 	}
-	if kind == "article" && (editsTitle || editsBody) {
+	if kind == "article" && editsContent {
 		if !user.HasRole("consultant") {
 			return submissionForbidden(ctx)
 		}
@@ -154,7 +166,11 @@ func (c *submissionsController) update(ctx *fiber.Ctx) error {
 		if !valid {
 			return invalidSubmissionContent(ctx)
 		}
-		err = c.store.ReviseArticle(ctx.UserContext(), id, user.ID, title, body)
+		videoURL, valid := optionalVideoURL(rawVideo)
+		if !valid || !validArticleVideos(body) {
+			return invalidVideoURL(ctx)
+		}
+		err = c.store.ReviseArticle(ctx.UserContext(), id, user.ID, title, body, videoURL, editsVideo)
 		return c.changeResponse(ctx, id, "pending", err)
 	}
 

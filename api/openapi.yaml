@@ -431,6 +431,8 @@ paths:
       summary: Отредактировать свою статью или принять решение при рецензировании
       description: |
         consultant может изменить собственную статью, передав title и body.
+        Передайте videoUrl, чтобы заменить ссылку, или null, чтобы удалить видео.
+        Если поле отсутствует, текущая ссылка сохраняется.
         После правки статья возвращается на проверку и скрывается из каталога.
         reviewer передаёт status. Рецензент может одобрить и собственную статью.
         Одобренная статья появляется в публичном каталоге.
@@ -449,6 +451,8 @@ paths:
                 - allOf:
                     - $ref: '#/components/schemas/ReviewDecision'
                     - type: object
+                      not:
+                        required: [videoUrl]
                       properties:
                         revision:
                           $ref: '#/components/schemas/SubmissionRevision'
@@ -1103,7 +1107,26 @@ components:
           items:
             $ref: '#/components/schemas/AuthRole'
 
+    VideoUrl:
+      type: string
+      format: uri
+      nullable: true
+      maxLength: 2048
+      description: HTTPS-ссылка на MP4, YouTube, VK Видео или RUTUBE.
+      example: https://media.example.org/intro.mp4
+
+    PracticeVideoUrls:
+      type: array
+      description: Ссылки на видео в порядке показа перед шагами. Если передано videoUrls, оно имеет приоритет над videoUrl.
+      items:
+        type: string
+        format: uri
+        maxLength: 2048
+
     ArticleContent:
+      description: |
+        Текст статьи поддерживает Markdown, встроенную HTML-разметку и блоки видео.
+        Для каждого плеера добавьте отдельную строку `::video https://media.example.org/intro.mp4` вне блока кода.
       type: object
       required: [title, body]
       not:
@@ -1117,6 +1140,8 @@ components:
           type: string
           minLength: 1
           maxLength: 5000
+        videoUrl:
+          $ref: '#/components/schemas/VideoUrl'
 
     ReviewDecision:
       type: object
@@ -1189,6 +1214,8 @@ components:
               type: string
             authorName:
               type: string
+            videoUrl:
+              $ref: '#/components/schemas/VideoUrl'
             revision:
               allOf:
                 - $ref: '#/components/schemas/SubmissionRevision'
@@ -1357,7 +1384,9 @@ components:
           properties:
             body:
               type: string
-              description: Полный текст статьи в Markdown (CommonMark)
+              description: Полный текст статьи с форматированием и блоками видео
+            videoUrl:
+              $ref: '#/components/schemas/VideoUrl'
             sources:
               type: array
               items:
@@ -1512,6 +1541,10 @@ components:
             important:
               type: string
               description: Авторский текст раздела «Важно».
+            videoUrl:
+              $ref: '#/components/schemas/VideoUrl'
+            videoUrls:
+              $ref: '#/components/schemas/PracticeVideoUrls'
 
     PracticeQueue:
       type: object
@@ -1583,6 +1616,10 @@ components:
           type: string
           nullable: true
           maxLength: 2000
+        videoUrl:
+          $ref: '#/components/schemas/VideoUrl'
+        videoUrls:
+          $ref: '#/components/schemas/PracticeVideoUrls'
 
     ApiError:
       type: object

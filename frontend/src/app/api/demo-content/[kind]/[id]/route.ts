@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { backendAuthEnabled, backendAuthError, backendContentPath, forwardBackendAuth } from '@/modules/auth/server/backend-auth';
 import { demoEnabled, getDemoUser } from '@/modules/auth/server/demo-auth';
 import { deleteOwnArticle, reviseOwnArticle, reviewSubmission, type Kind } from '@/modules/auth/server/demo-content';
+import { hasValidArticleVideos } from '@/modules/education/lib/article-video';
+import { isOptionalVideoUrl } from '@/modules/video/source';
 import { hasRole } from '@/modules/auth/model/types';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,14 +20,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ki
   let payload: unknown;
   try { payload = await req.json(); } catch { return NextResponse.json({ error: 'invalid_json' }, { status: 400 }); }
   if (kind === 'article' && payload && typeof payload === 'object' && !Array.isArray(payload) &&
-      ('title' in payload || 'body' in payload)) {
+      ('title' in payload || 'body' in payload || 'videoUrl' in payload)) {
     if (!hasRole(user, 'consultant')) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     const data = payload as Record<string, unknown>;
+    if ('status' in data) return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
     const title = typeof data.title === 'string' ? data.title.trim() : '';
     const body = typeof data.body === 'string' ? data.body.trim() : '';
     if (title.length < 1 || title.length > 160 || body.length < 1 || body.length > 5000)
       return NextResponse.json({ error: 'invalid_content' }, { status: 400 });
-    const updated = await reviseOwnArticle(user, id, title, body);
+    const videoUrl = data.videoUrl;
+    if (!isOptionalVideoUrl(videoUrl) || !hasValidArticleVideos(body)) return NextResponse.json({ error: 'invalid_video_url' }, { status: 400 });
+    const updated = await reviseOwnArticle(user, id, title, body,
+      videoUrl === undefined ? undefined : videoUrl?.trim() || null);
     if (!updated) return NextResponse.json({ error: 'not_found' }, { status: 404 });
     return NextResponse.json({ id: updated.id, status: updated.status }, { headers: { 'Cache-Control': 'no-store' } });
   }

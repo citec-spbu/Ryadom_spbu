@@ -58,7 +58,7 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	reviewer := createUser("test-reviewer")
 	store := New(db)
 
-	wall, err := store.Create(ctx, "wall", author, "", "Сообщение")
+	wall, err := store.Create(ctx, "wall", author, "", "Сообщение", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,56 +74,64 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 		t.Fatalf("approved wall entry missing: %+v (%v)", public, err)
 	}
 
-	id, err := store.Create(ctx, "article", author, "Заголовок", "Первая редакция")
+	videoURL := "https://media.example.org/intro.mp4"
+	id, err := store.Create(ctx, "article", author, "Заголовок", "Первая редакция", &videoURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPublicArticle := func(expectedBody, expectedReviewer string) {
+	assertPublicArticle := func(expectedBody, expectedReviewer, expectedVideo string) {
 		t.Helper()
-		var body, reviewedBy string
+		var body, reviewedBy, video string
 		err := db.QueryRowContext(ctx, `
-			SELECT body, reviewer FROM materials
-			WHERE slug = $1 AND status = 'published'`, "article-"+id).Scan(&body, &reviewedBy)
+			SELECT body, reviewer, COALESCE(video_url, '') FROM materials
+			WHERE slug = $1 AND status = 'published'`, "article-"+id).Scan(&body, &reviewedBy, &video)
 		if expectedBody == "" {
 			if !errors.Is(err, sql.ErrNoRows) {
 				t.Fatalf("unapproved article is public: %q (%v)", body, err)
 			}
 			return
 		}
-		if err != nil || body != expectedBody || reviewedBy != expectedReviewer {
-			t.Fatalf("public article body=%q reviewer=%q (%v)", body, reviewedBy, err)
+		if err != nil || body != expectedBody || reviewedBy != expectedReviewer || video != expectedVideo {
+			t.Fatalf("public article body=%q reviewer=%q video=%q (%v)", body, reviewedBy, video, err)
 		}
 	}
 
-	assertPublicArticle("", "")
+	assertPublicArticle("", "", "")
 	if err := store.Review(ctx, "article", id, author, "approved", 1); err != nil {
 		t.Fatalf("self-approval returned %v", err)
 	}
-	assertPublicArticle("Первая редакция", "test-author")
+	assertPublicArticle("Первая редакция", "test-author", videoURL)
 	if err := store.Review(ctx, "article", id, reviewer, "rejected", 1); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("repeat review returned %v", err)
 	}
-	if err := store.ReviseArticle(ctx, id, reviewer, "Чужая статья", "Чужая редакция"); !errors.Is(err, sql.ErrNoRows) {
+	if err := store.ReviseArticle(ctx, id, reviewer, "Чужая статья", "Чужая редакция", nil, false); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("edit by non-owner returned %v", err)
 	}
-	if err := store.ReviseArticle(ctx, id, author, "Новый заголовок", "Новая редакция"); err != nil {
+	if err := store.ReviseArticle(ctx, id, author, "Новый заголовок", "Новая редакция", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	assertPublicArticle("", "")
+	assertPublicArticle("", "", "")
 	if err := store.Review(ctx, "article", id, reviewer, "approved", 1); !errors.Is(err, ErrStaleRevision) {
 		t.Fatalf("stale review returned %v", err)
 	}
-	assertPublicArticle("", "")
+	assertPublicArticle("", "", "")
 	queue, err := store.List(ctx, "article", "queue", "")
-	if err != nil || len(queue) != 1 || queue[0].Revision != 2 {
+	if err != nil || len(queue) != 1 || queue[0].Revision != 2 || queue[0].VideoURL == nil || *queue[0].VideoURL != videoURL {
 		t.Fatalf("revised entry missing from queue: %+v (%v)", queue, err)
 	}
 	if err := store.Review(ctx, "article", id, reviewer, "approved", queue[0].Revision); err != nil {
 		t.Fatal(err)
 	}
-	assertPublicArticle("Новая редакция", "test-reviewer")
+	assertPublicArticle("Новая редакция", "test-reviewer", videoURL)
+	if err := store.ReviseArticle(ctx, id, author, "Новый заголовок", "Новая редакция", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Review(ctx, "article", id, reviewer, "approved", 3); err != nil {
+		t.Fatal(err)
+	}
+	assertPublicArticle("Новая редакция", "test-reviewer", "")
 	if err := store.DeleteArticle(ctx, id, author); err != nil {
 		t.Fatal(err)
 	}
-	assertPublicArticle("", "")
+	assertPublicArticle("", "", "")
 }

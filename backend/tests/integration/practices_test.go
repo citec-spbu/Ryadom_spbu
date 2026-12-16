@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,8 +129,13 @@ func TestPracticePublicationWorkflow(t *testing.T) {
 		"kind": "breathing", "durationMinutes": 2,
 		"tags": []string{"учёба", "тест", "учёба"}, "steps": []string{"Мягкий выдох"},
 		"beforeStart": "Перед началом", "important": "Остановитесь при дискомфорте",
+		"videoUrls": []string{"https://media.example.org/practice.mp4", "https://youtu.be/abcdefghijk"},
 	}
 	authRequest(t, server, http.MethodPost, catalog, draft, reviewer, http.StatusForbidden).Body.Close()
+	wantVideos := draft["videoUrls"].([]string)
+	draft["videoUrls"] = []string{wantVideos[0], "https://media.example.org/unsupported.pdf"}
+	authRequest(t, server, http.MethodPost, catalog, draft, author, http.StatusBadRequest).Body.Close()
+	draft["videoUrls"] = wantVideos
 	for _, status := range []string{"approved", "rejected"} {
 		var submission struct{ ID, Status string }
 		response := authRequest(t, server, http.MethodPost, catalog, draft, author, http.StatusCreated)
@@ -143,7 +149,10 @@ func TestPracticePublicationWorkflow(t *testing.T) {
 		var pending struct {
 			Items []struct {
 				ID, CreatedAt string
-				Practice      struct{ Slug, BeforeStart, Important string }
+				Practice      struct {
+					Slug, BeforeStart, Important string
+					VideoURLs                    []string
+				}
 			}
 		}
 		response = authRequest(t, server, http.MethodGet, queue, nil, reviewer, http.StatusOK)
@@ -153,7 +162,7 @@ func TestPracticePublicationWorkflow(t *testing.T) {
 		response.Body.Close()
 		if len(pending.Items) != 1 || pending.Items[0].ID != submission.ID ||
 			pending.Items[0].CreatedAt == "" || pending.Items[0].Practice.BeforeStart != draft["beforeStart"] ||
-			pending.Items[0].Practice.Important != draft["important"] {
+			pending.Items[0].Practice.Important != draft["important"] || !slices.Equal(pending.Items[0].Practice.VideoURLs, wantVideos) {
 			t.Fatalf("unexpected review queue: %+v", pending)
 		}
 		detail := catalog + "/" + pending.Items[0].Practice.Slug
@@ -167,7 +176,14 @@ func TestPracticePublicationWorkflow(t *testing.T) {
 		if status == "approved" {
 			want = http.StatusOK
 		}
-		authRequest(t, server, http.MethodGet, detail, nil, nil, want).Body.Close()
+		response = authRequest(t, server, http.MethodGet, detail, nil, nil, want)
+		if status == "approved" {
+			var published struct{ VideoURLs []string }
+			if err := json.NewDecoder(response.Body).Decode(&published); err != nil || !slices.Equal(published.VideoURLs, wantVideos) {
+				t.Errorf("unexpected practice video: %+v (%v)", published, err)
+			}
+		}
+		response.Body.Close()
 	}
 
 	filters := url.Values{"q": {"учеба выдох"}, "kind": {"breathing"}, "tags": {"учёба", "тест"}}

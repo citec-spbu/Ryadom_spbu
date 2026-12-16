@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { backendAuthEnabled, backendAuthError, backendContentPath, forwardBackendAuth } from '@/modules/auth/server/backend-auth';
 import { demoEnabled, getDemoUser } from '@/modules/auth/server/demo-auth';
 import { createSubmission, listForReview, listOwnArticles, listPublicWall, type Kind } from '@/modules/auth/server/demo-content';
+import { hasValidArticleVideos } from '@/modules/education/lib/article-video';
+import { isOptionalVideoUrl } from '@/modules/video/source';
 import { hasRole } from '@/modules/auth/model/types';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -50,6 +52,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (body.length < 1 || body.length > 5000 || (kind === 'article' && (title.length < 1 || title.length > 160))) {
     return NextResponse.json({ error: 'invalid_content' }, { status: 400 });
   }
-  const item = await createSubmission(kind, user, title, body);
+  const videoUrl = kind === 'article' ? data.videoUrl : undefined;
+  if (!isOptionalVideoUrl(videoUrl) || (kind === 'article' && !hasValidArticleVideos(body))) return NextResponse.json({ error: 'invalid_video_url' }, { status: 400 });
+  const item = await createSubmission(kind, user, title, body, videoUrl?.trim() || undefined);
   return NextResponse.json({ id: item.id, status: item.status }, { status: 201, headers });
 }
