@@ -22,7 +22,8 @@ var migrations = []migration{
 	{version: "000006", upSQL: data.PracticeWorkflowUp},
 	{version: "000007", upSQL: data.ContentVideoUp},
 	{version: "000008", upSQL: data.PracticeVideosUp},
-	{version: "000009", upSQL: data.JournalEventsUp},
+	{version: "000009", upSQL: data.PrivateWallUp},
+	{version: "000010", upSQL: data.JournalEventsUp},
 }
 
 func Up(ctx context.Context, db *sql.DB) error {
@@ -60,6 +61,11 @@ func Up(ctx context.Context, db *sql.DB) error {
 				return err
 			}
 		}
+		if migration.version == "000010" {
+			if err := restoreJournalPreview(ctx, tx); err != nil {
+				return fmt.Errorf("upgrade journal preview: %w", err)
+			}
+		}
 		if _, err := tx.ExecContext(ctx, migration.upSQL); err != nil {
 			return fmt.Errorf("apply migration %s: %w", migration.version, err)
 		}
@@ -87,4 +93,20 @@ func restoreLegacyEducationSchema(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// The PR preview also used version 9, but kept journal entries in content_submissions.
+// Stage only the delivery metadata while the canonical migration moves the entries.
+func restoreJournalPreview(ctx context.Context, tx *sql.Tx) error {
+	var hasWall bool
+	if err := tx.QueryRowContext(ctx, "SELECT to_regclass('wall_entries') IS NOT NULL").Scan(&hasWall); err != nil || hasWall {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+        CREATE TEMP TABLE preview_shares ON COMMIT DROP AS
+        SELECT id, psychologist_id, psychologist_comment FROM content_submissions
+        WHERE kind = 'wall' AND psychologist_id IS NOT NULL;
+        ALTER TABLE content_submissions DROP COLUMN psychologist_id, DROP COLUMN psychologist_comment;
+    `+data.PrivateWallUp)
+	return err
 }

@@ -56,22 +56,45 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	}
 	author := createUser("test-author")
 	reviewer := createUser("test-reviewer")
+	if _, err := db.ExecContext(ctx, `UPDATE auth_users SET roles='["psychologist"]' WHERE id=$1`, reviewer); err != nil {
+		t.Fatal(err)
+	}
 	store := New(db)
 
-	wall, err := store.Create(ctx, "wall", author, "", "Сообщение", nil)
+	wall, err := store.CreateWall(ctx, author, "Сообщение")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.List(ctx, "wall", "public", ""); err == nil {
-		t.Fatal("public wall still enabled")
+	assertEntries := func(user string, inbox bool, count int, status, comment string) {
+		t.Helper()
+		items, err := store.WallEntries(ctx, user, inbox)
+		if err != nil || len(items) != count || (count > 0 &&
+			(items[0].ID != wall || items[0].Status != status || items[0].Comment != comment)) {
+			t.Fatalf("unexpected wall entries: %+v (%v)", items, err)
+		}
 	}
-	if err := store.Review(ctx, "wall", wall, reviewer, "approved", 0); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("review: %v", err)
+	assertEntries(author, false, 1, "private", "")
+	assertEntries(reviewer, false, 0, "", "")
+	assertEntries(reviewer, true, 0, "", "")
+	if err := store.SendWall(ctx, wall, reviewer, reviewer); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("non-owner send: %v", err)
 	}
-	own, err := store.List(ctx, "wall", "mine", author)
-	if err != nil || len(own) != 1 || own[0].ID != wall {
-		t.Fatal("missing private entry", err)
+	if err := store.AnswerWall(ctx, wall, reviewer, "Ответ"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("private answer: %v", err)
 	}
+	if err := store.SendWall(ctx, wall, author, reviewer); err != nil {
+		t.Fatal(err)
+	}
+	assertEntries(reviewer, true, 1, "sent", "")
+	assertEntries(author, true, 0, "", "")
+	if err := store.AnswerWall(ctx, wall, reviewer, "Ответ"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AnswerWall(ctx, wall, reviewer, "Замена"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("duplicate answer: %v", err)
+	}
+	assertEntries(author, false, 1, "answered", "Ответ")
+	assertEntries(reviewer, true, 1, "answered", "Ответ")
 
 	videoURL := "https://media.example.org/intro.mp4"
 	id, err := store.Create(ctx, "article", author, "Заголовок", "Первая редакция", &videoURL)
