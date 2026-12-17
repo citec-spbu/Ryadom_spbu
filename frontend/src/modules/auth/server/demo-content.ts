@@ -51,13 +51,14 @@ export async function listJournal(user: CurrentUser, inbox: boolean) {
       ({ id, body, createdAt, psychologistId, psychologist, comment }));
 }
 
-export function shareEntry(user: CurrentUser, id: string, recipient: CurrentUser) {
+export function shareEntry(user: CurrentUser, id: string, recipient: CurrentUser | null) {
   return serialize(async () => {
     const all = await readAll();
     const entry = all.find(x => x.kind === 'wall' && x.id === id && x.authorId === user.id);
-    if (!entry || entry.psychologistId || recipient.id === user.id || !recipient.roles.includes('psychologist')) return false;
-    entry.psychologistId = recipient.id;
-    entry.psychologist = recipient.displayName;
+    if (!user.roles.includes('student') || !entry || entry.comment || entry.psychologistId === recipient?.id) return false;
+    if (recipient && (recipient.id === user.id || !recipient.roles.includes('psychologist'))) return false;
+    entry.psychologistId = recipient?.id;
+    entry.psychologist = recipient?.displayName;
     await persist(all);
     return true;
   });

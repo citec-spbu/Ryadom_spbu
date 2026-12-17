@@ -42,6 +42,12 @@ func (c *submissionsController) updateWall(ctx *fiber.Ctx) error {
 	if input == nil {
 		return err
 	}
+	if len(input) == 1 && input["action"] == "revoke" {
+		if !user.HasRole("student") {
+			return submissionForbidden(ctx)
+		}
+		return c.changeResponse(ctx, id, "private", c.store.RevokeWall(ctx.UserContext(), id, user.ID))
+	}
 	if recipient, ok := input["psychologistId"].(string); ok && recipient != "" && len(input) == 1 {
 		if !user.HasRole("student") {
 			return submissionForbidden(ctx)
@@ -58,5 +64,5 @@ func (c *submissionsController) updateWall(ctx *fiber.Ctx) error {
 		}
 		return c.changeResponse(ctx, id, "answered", c.store.AnswerWall(ctx.UserContext(), id, user.ID, body))
 	}
-	return writeError(ctx, fiber.StatusBadRequest, "invalid_request", "Укажите психолога или комментарий")
+	return writeError(ctx, fiber.StatusBadRequest, "invalid_request", "Укажите психолога, отзыв записи или комментарий")
 }

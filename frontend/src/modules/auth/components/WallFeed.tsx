@@ -56,27 +56,34 @@ function JournalEntry({ entry, inbox, specialists, onChange }: {
   const [value, setValue] = useState('');
   const [specialistQuery, setSpecialistQuery] = useState('');
   const [selectedSpecialistId, setSelectedSpecialistId] = useState('');
+  const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const selected = specialists.find(person => person.id === selectedSpecialistId);
   const normalizedQuery = specialistQuery.trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
   const matches = useMemo(() => {
     if (!normalizedQuery || selected) return [];
-    return specialists.filter(person =>
+    return specialists.filter(person => person.id !== entry.psychologistId &&
       person.displayName.toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').includes(normalizedQuery)
     ).slice(0, 8);
-  }, [normalizedQuery, selected, specialists]);
-  const send = async () => {
-    if (busy || (inbox ? !value.trim() : !selectedSpecialistId)) return;
+  }, [normalizedQuery, selected, specialists, entry.psychologistId]);
+  const send = async (revoke = false) => {
+    if (busy || (!revoke && (inbox ? !value.trim() : !selectedSpecialistId))) return;
     setBusy(true);
     setError(false);
-    const change = inbox ? { comment: value.trim() } : { psychologistId: selectedSpecialistId };
+    const change = revoke ? { action: 'revoke' } : inbox ? { comment: value.trim() } : { psychologistId: selectedSpecialistId };
     try {
       const response = await fetch(`/api/demo-content/wall/${encodeURIComponent(entry.id)}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
       });
       if (!response.ok) throw new Error('failed');
-      onChange({ ...entry, ...change, psychologist: selected?.displayName ?? entry.psychologist });
+      onChange(inbox ? { ...entry, comment: value.trim() } : {
+        ...entry, psychologistId: revoke ? undefined : selected?.id,
+        psychologist: revoke ? undefined : selected?.displayName,
+      });
+      setChanging(false);
+      setSpecialistQuery('');
+      setSelectedSpecialistId('');
     } catch { setError(true); }
     finally { setBusy(false); }
   };
@@ -85,11 +92,23 @@ function JournalEntry({ entry, inbox, specialists, onChange }: {
       {!inbox && (entry.psychologistId ? ` · Психолог — ${entry.psychologist}` : ' · Только для вас')}
     </small>
     <p className="staffPreserveLines">{entry.body}</p>
+    {!inbox && entry.psychologistId && !entry.comment && <>
+      <p role="status">До ответа можно отозвать запись или выбрать другого психолога. Прежний получатель потеряет доступ к записи, но мог уже прочитать её.</p>
+      <div className="staffActions">
+        <button type="button" className="uiButtonSecondary" disabled={busy} onClick={() => void send(true)}>Отозвать запись</button>
+        <button type="button" className="uiButtonSecondary" disabled={busy} onClick={() => {
+          setChanging(!changing);
+          setSpecialistQuery('');
+          setSelectedSpecialistId('');
+          setError(false);
+        }}>{changing ? 'Отменить выбор' : 'Сменить психолога'}</button>
+      </div>
+    </>}
     {entry.comment ? <div role="status">
       <strong>{inbox ? 'Ваш ответ' : 'Ответ психолога'}</strong>
       <p className="staffPreserveLines">{entry.comment}</p>
-    </div> : !inbox && entry.psychologistId ? <p role="status">Отправлено психологу. Ответ появится здесь.</p>
-      : !inbox && !specialists.length ? <small>Сейчас нет доступных психологов.</small>
+    </div> : !inbox && entry.psychologistId && !changing ? null
+      : !inbox && !specialists.some(person => person.id !== entry.psychologistId) ? <small>Сейчас нет доступных психологов.</small>
       : <>
         {inbox ? <label>Комментарий автору
           <textarea rows={4} maxLength={5000} disabled={busy} value={value} onChange={e => setValue(e.target.value)} />
@@ -129,9 +148,9 @@ function JournalEntry({ entry, inbox, specialists, onChange }: {
         </div>}
         <button className="uiButton" type="button"
           disabled={busy || (inbox ? !value.trim() : !selectedSpecialistId)} onClick={() => void send()}>
-          {busy ? 'Отправляем…' : inbox ? 'Отправить комментарий' : 'Отправить психологу'}
+          {busy ? 'Отправляем…' : inbox ? 'Отправить комментарий' : changing ? 'Перенаправить запись' : 'Отправить психологу'}
         </button>
-        {error && <p role="alert">Не удалось отправить. Обновите страницу и попробуйте снова.</p>}
       </>}
+    {error && <p role="alert">Не удалось изменить запись. Обновите страницу и попробуйте снова.</p>}
   </article>;
 }

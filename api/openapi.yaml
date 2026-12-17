@@ -598,7 +598,8 @@ paths:
       - $ref: '#/components/parameters/SubmissionID'
     patch:
       tags: [Wall]
-      summary: Отправить запись одному психологу или оставить один ответ
+      summary: Отправить, перенаправить или отозвать запись либо оставить ответ
+      description: До ответа автор может сменить получателя или отозвать запись. Прежний получатель теряет доступ. Ответить может только текущий получатель и только один раз.
       operationId: updateJournalEntry
       security:
         - SessionCookie: []
@@ -608,6 +609,11 @@ paths:
           application/json:
             schema:
               oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [action]
+                  properties:
+                    action: { type: string, enum: [revoke] }
                 - type: object
                   additionalProperties: false
                   required: [psychologistId]
@@ -620,7 +626,7 @@ paths:
                     comment: { type: string, minLength: 1, maxLength: 5000 }
       responses:
         '200':
-          description: Запись передана или ответ сохранён
+          description: Запись передана, отозвана или получен ответ
           content:
             application/json:
               schema:
@@ -628,7 +634,7 @@ paths:
                 required: [id, status]
                 properties:
                   id: { type: string, format: uuid }
-                  status: { type: string, enum: [shared, answered] }
+                  status: { type: string, enum: [private, shared, answered] }
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':

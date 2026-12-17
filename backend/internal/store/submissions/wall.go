@@ -54,9 +54,17 @@ func (s *Store) SendWall(ctx context.Context, id, authorID, recipient string) er
 	return s.db.QueryRowContext(ctx, `
 		UPDATE wall_entries w SET sent_at = NOW(), recipient_id = p.id
         FROM auth_users p
-        WHERE w.id = $1::uuid AND w.author_id = $2::bigint AND w.recipient_id IS NULL
+        WHERE w.id = $1::uuid AND w.author_id = $2::bigint AND w.comment IS NULL
+          AND w.recipient_id IS DISTINCT FROM p.id
           AND p.id::text = $3 AND p.id <> w.author_id AND p.roles ? 'psychologist'
         RETURNING w.id::text`, id, authorID, recipient).Scan(&id)
+}
+
+func (s *Store) RevokeWall(ctx context.Context, id, authorID string) error {
+	return s.db.QueryRowContext(ctx, `
+        UPDATE wall_entries SET recipient_id = NULL, sent_at = NULL
+        WHERE id = $1::uuid AND author_id = $2::bigint AND recipient_id IS NOT NULL AND comment IS NULL
+        RETURNING id::text`, id, authorID).Scan(&id)
 }
 
 func (s *Store) AnswerWall(ctx context.Context, id, psychologistID, comment string) error {

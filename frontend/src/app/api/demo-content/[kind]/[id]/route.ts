@@ -21,6 +21,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ki
   try { payload = await req.json(); } catch { return NextResponse.json({ error: 'invalid_json' }, { status: 400 }); }
   if (kind === 'wall') {
     if (!payload || typeof payload !== 'object' || Object.keys(payload).length !== 1) return backendAuthError(400, 'invalid_request');
+    if ('action' in payload && payload.action === 'revoke') {
+      if (!hasRole(user, 'student')) return backendAuthError(403, 'forbidden');
+      if (!await shareEntry(user, id, null)) return backendAuthError(404, 'not_found');
+      return NextResponse.json({ id, status: 'private' });
+    }
     if ('psychologistId' in payload && typeof payload.psychologistId === 'string') {
       if (!hasRole(user, 'student')) return backendAuthError(403, 'forbidden');
       const recipient = (await listDemoUsers()).find(u => u.id === payload.psychologistId);

@@ -11,6 +11,7 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	roles := []string{"student", "admin", "consultant", "moderator", "reviewer", "psychologist"}
 	server := newAuthTestServer(t,
 		testAuthAccount{"all.roles", "Все роли", roles},
+		testAuthAccount{"second.psy", "Второй психолог", []string{"psychologist"}},
 		testAuthAccount{"author.only", "Консультант", []string{"consultant"}},
 	)
 	login := func(username string) (*http.Cookie, core.User) {
@@ -84,7 +85,31 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	check("PATCH", path, share, 404)
 	authRequest(t, server, "PATCH", path, share, studentSession, 200).Body.Close()
 	inbox(1)
+	revoke := map[string]string{"action": "revoke"}
+	check("PATCH", path, revoke, 404)
+	secondSession, second := login("second.psy")
+	sendTo := func(recipient string, code int) {
+		t.Helper()
+		authRequest(t, server, "PATCH", path, map[string]string{"psychologistId": recipient}, studentSession, code).Body.Close()
+	}
+	sendTo(otherStudent.ID, 404)
+	inbox(1)
+	sendTo(second.ID, 200)
+	inbox(0)
+	check("PATCH", path, reply, 404)
+	authRequest(t, server, "PATCH", path, revoke, studentSession, 200).Body.Close()
+	authRequest(t, server, "PATCH", path, reply, secondSession, 404).Body.Close()
+	var private struct {
+		Items []struct{ Body, PsychologistID, Status string }
+	}
+	decodeResponse(t, authRequest(t, server, "GET", wall, nil, studentSession, 200), &private)
+	if len(private.Items) != 1 || private.Items[0].Body != "Личная запись" || private.Items[0].PsychologistID != "" || private.Items[0].Status != "private" {
+		t.Fatalf("withdrawn entry: %+v", private)
+	}
+	sendTo(user.ID, 200)
 	check("PATCH", path, reply, 200)
+	sendTo(second.ID, 404)
+	authRequest(t, server, "PATCH", path, revoke, studentSession, 404).Body.Close()
 	var mine struct{ Items []struct{ Comment string } }
 	decodeResponse(t, authRequest(t, server, "GET", wall, nil, studentSession, 200), &mine)
 	if len(mine.Items) != 1 || mine.Items[0].Comment != "Ответ" {
