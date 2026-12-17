@@ -21,7 +21,7 @@ if ! command -v node >/dev/null 2>&1 || [[ "$(node -p 'Number(process.versions.n
   echo "Устанавливаю Node.js 22…"
   brew install node@22
 fi
-export PATH="$(brew --prefix node@22 2>/dev/null)/bin:$PATH"
+if brew list --formula node@22 >/dev/null 2>&1; then export PATH="$(brew --prefix node@22)/bin:$PATH"; fi
 command -v npm >/dev/null 2>&1 || { echo "npm не найден после установки Node.js." >&2; exit 1; }
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -78,6 +78,11 @@ git rm -f \
   backend/internal/data/000009_private_wall.down.sql 2>/dev/null || true
 if ! git diff --cached --quiet; then
   git commit -m "Resolve private journal implementation alongside event registration"
+fi
+
+if ! command -v go >/dev/null 2>&1; then
+  echo "Устанавливаю Go…"
+  brew install go
 fi
 
 echo "Проверяю backend…"
@@ -165,4 +170,4 @@ echo "  Frontend: http://localhost:3000"
 echo "  Backend:  http://localhost:8080"
 echo "  Health:   http://localhost:8080/health"
 echo "Логи frontend: .local-run/frontend.log"
-echo "Остановка: ./scripts/stop-mac-arm.sh"
+echo "Остановка: bash scripts/stop-mac-arm.sh"
