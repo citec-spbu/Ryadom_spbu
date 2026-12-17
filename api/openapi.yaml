@@ -18,7 +18,7 @@ tags:
   - name: Auth
     description: Вход в существующий аккаунт, сессии и управление ролями
   - name: Wall
-    description: Анонимные записи стены и их модерация
+    description: Личные записи и ответы психологов
   - name: Events
     description: Назначенные встречи и управление участием
   - name: Practices
@@ -514,23 +514,23 @@ paths:
   /api/v1/wall:
     get:
       tags: [Wall]
-      summary: Получить записи стены или очередь модерации
+      summary: Получить свои записи или очередь психолога
       description: |
-        Без view или с view=public возвращаются одобренные анонимные записи.
-        view=queue показывает записи на проверке пользователю с ролью moderator.
+        Без view или с view=mine студент получает только свои записи и ответы.
+        view=queue показывает психологам отправленные другими пользователями записи без ответа и имени автора.
       operationId: listWallPosts
       security:
-        - {}
         - SessionCookie: []
       parameters:
         - name: view
           in: query
           schema:
             type: string
-            enum: [public, queue]
+            enum: [mine, queue]
+            default: mine
       responses:
         '200':
-          description: Публичные записи или очередь модерации
+          description: Записи без идентификаторов авторов
           content:
             application/json:
               schema:
@@ -540,9 +540,7 @@ paths:
                   items:
                     type: array
                     items:
-                      anyOf:
-                        - $ref: '#/components/schemas/WallQueueItem'
-                        - $ref: '#/components/schemas/PublicWallPost'
+                      $ref: '#/components/schemas/WallEntry'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -553,7 +551,7 @@ paths:
           $ref: '#/components/responses/InternalError'
     post:
       tags: [Wall]
-      summary: Отправить запись на модерацию
+      summary: Сохранить личную запись
       description: Доступно с ролью student.
       operationId: createWallPost
       security:
@@ -570,12 +568,13 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 5000
-                title:
-                  type: string
-                  description: Для записи стены не используется.
       responses:
         '201':
-          $ref: '#/components/responses/SubmissionCreated'
+          description: Запись сохранена для автора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WallState'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -592,9 +591,9 @@ paths:
       - $ref: '#/components/parameters/SubmissionID'
     patch:
       tags: [Wall]
-      summary: Одобрить или отклонить запись стены
-      description: Доступно с ролью moderator.
-      operationId: reviewWallPost
+      summary: Отправить свою запись или ответить автору
+      description: Студент отправляет личную запись психологам. Один психолог оставляет комментарий.
+      operationId: updateWallPost
       security:
         - SessionCookie: []
       requestBody:
@@ -602,10 +601,29 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ReviewDecision'
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [action]
+                  properties:
+                    action:
+                      type: string
+                      enum: [send]
+                - type: object
+                  additionalProperties: false
+                  required: [comment]
+                  properties:
+                    comment:
+                      type: string
+                      minLength: 1
+                      maxLength: 5000
       responses:
         '200':
-          $ref: '#/components/responses/SubmissionChanged'
+          description: Запись отправлена или получен ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WallState'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -1174,7 +1192,7 @@ components:
           type: string
           enum: [pending, approved, rejected]
 
-    PublicWallPost:
+    SubmissionBody:
       type: object
       required: [id, body, createdAt]
       properties:
@@ -1187,21 +1205,31 @@ components:
           type: string
           format: date-time
 
-    WallQueueItem:
+    WallState:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [private, sent, answered]
+
+    WallEntry:
       allOf:
-        - $ref: '#/components/schemas/SubmissionState'
-        - $ref: '#/components/schemas/PublicWallPost'
+        - $ref: '#/components/schemas/WallState'
+        - $ref: '#/components/schemas/SubmissionBody'
         - type: object
-          required: [kind]
           properties:
-            kind:
+            comment:
               type: string
-              enum: [wall]
+              description: Ответ психолога, доступен только автору записи.
 
     ArticleSubmission:
       allOf:
         - $ref: '#/components/schemas/SubmissionState'
-        - $ref: '#/components/schemas/PublicWallPost'
+        - $ref: '#/components/schemas/SubmissionBody'
         - type: object
           required: [kind, title, authorId, authorName]
           properties:

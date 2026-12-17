@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendAuthEnabled, backendAuthError, backendContentPath, forwardBackendAuth } from '@/modules/auth/server/backend-auth';
 import { demoEnabled, getDemoUser } from '@/modules/auth/server/demo-auth';
-import { createSubmission, listForReview, listOwnArticles, listPublicWall, type Kind } from '@/modules/auth/server/demo-content';
+import { createSubmission, listForReview, listOwnArticles, listWall, type Kind } from '@/modules/auth/server/demo-content';
 import { hasValidArticleVideos } from '@/modules/education/lib/article-video';
 import { isOptionalVideoUrl } from '@/modules/video/source';
 import { hasRole } from '@/modules/auth/model/types';
@@ -13,26 +13,21 @@ const validKind = (value: string): value is Kind => value === 'wall' || value ==
 export async function GET(req: NextRequest, { params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   if (!validKind(kind)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  const views = req.nextUrl.searchParams.getAll('view');
+  const view = views[0] ?? (kind === 'wall' ? 'mine' : 'queue');
+  if (views.length > 1 || (view !== 'queue' && view !== 'mine')) return backendAuthError(400, 'invalid_query');
   if (backendAuthEnabled()) {
-    const views = req.nextUrl.searchParams.getAll('view');
-    const view = views[0];
-    if (views.length > 1 || (view !== undefined && view !== 'queue' && !(kind === 'article' && view === 'mine'))) {
-      return backendAuthError(400, 'invalid_query');
-    }
-    const search = view ? new URLSearchParams({ view }) : undefined;
-    return forwardBackendAuth(req, backendContentPath(kind), search);
+    return forwardBackendAuth(req, backendContentPath(kind), new URLSearchParams({ view }));
   }
   if (!demoEnabled()) return NextResponse.json({ error: 'demo_disabled' }, { status: 503, headers });
-  if (kind === 'wall' && req.nextUrl.searchParams.get('view') !== 'queue') return NextResponse.json({ items: await listPublicWall() }, { headers });
-  if (kind === 'article' && req.nextUrl.searchParams.get('view') === 'mine') {
-    const author = await getDemoUser();
-    if (!author) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers });
-    if (!hasRole(author, 'consultant')) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers });
-    return NextResponse.json({ items: await listOwnArticles(author) }, { headers });
-  }
   const user = await getDemoUser();
-  if (!hasRole(user, kind === 'wall' ? 'moderator' : 'reviewer')) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  return NextResponse.json({ items: await listForReview(kind) }, { headers });
+  if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers });
+  const inbox = view === 'queue';
+  const role = kind === 'wall' ? (inbox ? 'psychologist' : 'student') : (inbox ? 'reviewer' : 'consultant');
+  if (!hasRole(user, role)) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers });
+  const items = kind === 'wall' ? await listWall(user, inbox)
+    : inbox ? await listForReview(kind) : await listOwnArticles(user);
+  return NextResponse.json({ items }, { headers });
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ kind: string }> }) {

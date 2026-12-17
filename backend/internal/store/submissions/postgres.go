@@ -41,8 +41,6 @@ func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submissi
 		WHERE s.kind = $1`
 	args := []any{kind}
 	switch view {
-	case "public":
-		query += " AND s.kind = 'wall' AND s.status = 'approved'"
 	case "queue":
 		query += " AND s.status = 'pending'"
 	case "mine":

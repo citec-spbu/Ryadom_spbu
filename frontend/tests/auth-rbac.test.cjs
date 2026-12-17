@@ -52,7 +52,7 @@ verify('Exactly one shared SiteHeader component', () => {
 });
 verify('All protected UI links have their intended role', () => {
   const header = read('src/modules/navigation/components/SiteHeader.tsx');
-  assert.match(header, /'moderator'/); assert.match(header, /'reviewer'/); assert.match(header, /'admin'/);
+  assert.match(header, /'\/moderation'.*role: 'psychologist'/); assert.match(header, /'reviewer'/); assert.match(header, /'admin'/);
   const actions = read('src/modules/auth/components/RoleLink.tsx');
   assert.match(actions, /role="consultant"/);
   assert.match(actions, /role="student"|role, href/);
@@ -75,7 +75,7 @@ verify('Client components do not import server-side cookie or file modules', () 
     assert(!code.includes('node:crypto'), file);
   }
 });
-verify('Admin and moderation authorization checked on server', () => {
+verify('Admin and content authorization checked on server', () => {
   assert.match(read('src/app/api/demo-auth/users/route.ts'), /isAdmin\(\)/);
   assert.match(read('src/app/api/demo-content/[kind]/[id]/route.ts'), /hasRole\(user/);
 });

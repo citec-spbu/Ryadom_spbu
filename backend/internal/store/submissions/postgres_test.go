@@ -58,21 +58,40 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	reviewer := createUser("test-reviewer")
 	store := New(db)
 
-	wall, err := store.Create(ctx, "wall", author, "", "Сообщение", nil)
+	wall, err := store.CreateWall(ctx, author, "Сообщение")
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := store.List(ctx, "wall", "public", "")
-	if err != nil || len(public) != 0 {
-		t.Fatalf("pending wall entry publicly visible: %+v (%v)", public, err)
+	assertEntries := func(user string, inbox bool, count int, status, comment string) {
+		t.Helper()
+		items, err := store.WallEntries(ctx, user, inbox)
+		if err != nil || len(items) != count || (count > 0 &&
+			(items[0].ID != wall || items[0].Status != status || items[0].Comment != comment)) {
+			t.Fatalf("unexpected wall entries: %+v (%v)", items, err)
+		}
 	}
-	if err := store.Review(ctx, "wall", wall, reviewer, "approved", 0); err != nil {
+	assertEntries(author, false, 1, "private", "")
+	assertEntries(reviewer, false, 0, "", "")
+	assertEntries(reviewer, true, 0, "", "")
+	if err := store.SendWall(ctx, wall, reviewer); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("non-owner send: %v", err)
+	}
+	if err := store.AnswerWall(ctx, wall, reviewer, "Ответ"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("private answer: %v", err)
+	}
+	if err := store.SendWall(ctx, wall, author); err != nil {
 		t.Fatal(err)
 	}
-	public, err = store.List(ctx, "wall", "public", "")
-	if err != nil || len(public) != 1 || public[0].ID != wall {
-		t.Fatalf("approved wall entry missing: %+v (%v)", public, err)
+	assertEntries(reviewer, true, 1, "sent", "")
+	assertEntries(author, true, 0, "", "")
+	if err := store.AnswerWall(ctx, wall, reviewer, "Ответ"); err != nil {
+		t.Fatal(err)
 	}
+	if err := store.AnswerWall(ctx, wall, reviewer, "Замена"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("duplicate answer: %v", err)
+	}
+	assertEntries(author, false, 1, "answered", "Ответ")
+	assertEntries(reviewer, true, 0, "", "")
 
 	videoURL := "https://media.example.org/intro.mp4"
 	id, err := store.Create(ctx, "article", author, "Заголовок", "Первая редакция", &videoURL)

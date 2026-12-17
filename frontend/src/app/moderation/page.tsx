@@ -1,3 +1,11 @@
 import { PublicShell } from '@/modules/navigation/components/PublicShell';
-import { ReviewQueue } from '@/modules/auth/components/ReviewQueue';
-export default function ModerationPage() { return <PublicShell><div className="staffPage"><p className="staffKicker">Служебный раздел</p><h1>Модерация «Накопилось»</h1><p className="staffLead">Публикации ожидают решения модератора.</p><ReviewQueue kind="wall" /></div></PublicShell>; }
+import { WallFeed } from '@/modules/auth/components/WallFeed';
+
+export default function PsychologyInboxPage() {
+  return <PublicShell><div className="staffPage">
+    <p className="staffKicker">Накопилось</p>
+    <h1>Записи студентов</h1>
+    <p className="staffLead">Здесь только записи, которые студенты отправили психологам. После ответа запись исчезнет из очереди. Комментарий увидит только автор.</p>
+    <WallFeed inbox />
+  </div></PublicShell>;
+}

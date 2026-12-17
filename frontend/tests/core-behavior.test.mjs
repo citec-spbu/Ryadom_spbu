@@ -10,7 +10,7 @@ import { isCalendarDate, isClockTime, meetingSortKey, sortMeetings, nowInSpbuTim
   normalizeSearch, formatEventDate, searchMeetings, searchStudents } from '../src/modules/events/model/types.ts';
 import { isHomeFeed } from '../src/modules/home/types.ts';
 import { getDemoArticle, getDemoFilters, getDemoList, isPsychoDemoEnabled, toDemoArticles } from '../src/modules/education/mock/demo.ts';
-import { createSubmission, reviewSubmission, listApprovedArticles, listPublicWall,
+import { createSubmission, reviewSubmission, listApprovedArticles, listWall, updateWall,
   listForReview } from '../src/modules/auth/server/demo-content.ts';
 
 const me = { id: 'u1', username: 'sasha', displayName: 'Саша Лебедева', roles: ['student'] };
@@ -120,7 +120,7 @@ test('Demo catalog search, filters and approved article conversion', () => {
   assert.equal(toDemoArticles([{id:'big',body:'a'.repeat(2000)}])[0].durationMinutes,3);
 });
 
-test('Approved submissions appear in catalog only after review; wall hides author IDs', async () => {
+test('Approved submissions appear in catalog only after review', async () => {
   const original = process.cwd();
   const temporary = await mkdtemp(path.join(tmpdir(),'ryadom-reviewed-article-'));
   try {
@@ -130,7 +130,7 @@ test('Approved submissions appear in catalog only after review; wall hides autho
     const submission = await createSubmission('article',consultant,title,'Текст статьи, который появится после рецензирования.');
     assert.equal((await listApprovedArticles()).length,0);
     assert.equal((await listForReview('article')).length,1);
-    assert.equal((await listPublicWall()).length,0);
+    assert.equal((await listWall(me, false)).length,0);
     assert.equal((await reviewSubmission('article',submission.id,'approved'))?.status,'approved');
     const approved = await listApprovedArticles();
     assert.equal(approved.length,1);
@@ -139,12 +139,45 @@ test('Approved submissions appear in catalog only after review; wall hides autho
     assert.equal(getDemoList(new URLSearchParams('q=новая'),converted).total,1);
     assert.equal(getDemoArticle(converted[0].slug, converted)?.body,submission.body);
     assert.equal(await reviewSubmission('article',submission.id,'rejected'),null);
-    const wall=await createSubmission('wall',me,'','Текст анонимного сообщения');
-    await reviewSubmission('wall',wall.id,'approved');
-    assert.equal((await listPublicWall()).length,1);
-    assert.equal('authorId' in (await listPublicWall())[0],false);
     const second=await createSubmission('article', consultant, 'Отклонённая статья', 'Текст, который не появится в каталоге');
     await reviewSubmission('article',second.id,'rejected');
     assert.equal((await listApprovedArticles()).length,1);
   } finally {process.chdir(original);await rm(temporary,{recursive:true,force:true});}
+});
+
+test('Only an author can share a private entry and only one psychologist can answer', async () => {
+  const original = process.cwd();
+  const temporary = await mkdtemp(path.join(tmpdir(), 'ryadom-private-wall-'));
+  const other = { ...me, id: 'u2' };
+  const psychologist = { ...me, id: 'p1', roles: ['psychologist'] };
+  const send = { action: 'send' };
+  const reply = { comment: 'Ответ' };
+  try {
+    process.chdir(temporary);
+    const { id } = await createSubmission('wall', me, '', 'Личная запись');
+    assert.equal((await listWall(me, false))[0].status, 'private');
+    assert.deepEqual(await listWall(other, false), []);
+    assert.deepEqual(await listWall(psychologist, true), []);
+    assert.equal(await updateWall(other, id, send), null);
+    assert.equal(await updateWall(psychologist, id, reply), null);
+    assert.equal(await updateWall(me, 'missing', send), null);
+    assert.equal((await updateWall(me, id, send)).status, 'sent');
+    assert.equal(await updateWall(me, id, send), null);
+    assert.deepEqual(await listWall(me, true), []);
+    assert.deepEqual(await listWall({ ...other, roles: ['moderator'] }, true), []);
+    const [item] = await listWall(psychologist, true);
+    assert.deepEqual(Object.keys(item).sort(), ['body', 'createdAt', 'id', 'status']);
+    assert.equal(item.id, id);
+    assert.equal(await updateWall(other, id, reply), null);
+    assert.equal(await updateWall({ ...me, roles: ['psychologist'] }, id, reply), null);
+    const results = await Promise.all([updateWall(psychologist, id, reply),
+      updateWall({ ...psychologist, id: 'p2' }, id, { comment: 'Другой ответ' })]);
+    assert.deepEqual(results, [{ id, status: 'answered' }, null]);
+    assert.deepEqual(await listWall(psychologist, true), []);
+    assert.deepEqual(await listWall(other, false), []);
+    assert.equal((await listWall(me, false))[0].comment, reply.comment);
+  } finally {
+    process.chdir(original);
+    await rm(temporary, { recursive: true, force: true });
+  }
 });
