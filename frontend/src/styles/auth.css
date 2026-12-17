@@ -98,3 +98,16 @@
 .myArticles .staffCard .myArticleExcerpt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .myArticles .uiButtonSecondary { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 10px 16px; border: 1px solid var(--ui-brand,#9f2d20); background: #fff; color: var(--ui-brand,#9f2d20); text-decoration: none; cursor: pointer; }
 .myArticleDeleteConfirm { margin-top: 12px; padding: 13px; border: 1px solid var(--ui-border,#d7dbe0); background: var(--ui-surface-soft,#f7f8f9); }
+
+
+/* Searchable psychologist picker in private journal entries. */
+.journalSpecialistSearch{display:grid;gap:8px;margin-top:8px}
+.journalSpecialistSearch>label{font-weight:650}
+.journalSpecialistSearch input{width:100%;min-width:0;min-height:44px;padding:11px 12px;border:1px solid #cbd0d4;border-radius:8px;background:#fff;color:#292b30;font:inherit}
+.journalSpecialistSearch input:focus-visible{outline:2px solid var(--ui-brand,#9f2d20);outline-offset:2px}
+.journalSpecialistResults{display:grid;gap:4px;max-height:240px;overflow:auto;padding:5px;border:1px solid var(--ui-border,#d7dbe0);border-radius:8px;background:#fff}
+.journalSpecialistResults button{width:100%;padding:10px 12px;border:0;border-radius:6px;background:#fff;color:#292b30;text-align:left;font:inherit;cursor:pointer}
+.journalSpecialistResults button:hover,.journalSpecialistResults button:focus-visible{background:#fbefeb;outline:none}
+.journalSpecialistResults p{margin:0;padding:9px;color:var(--ui-muted,#565e66);font-size:13px}
+.journalSelectedSpecialist{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 12px;border:1px solid var(--ui-border,#d7dbe0);border-radius:8px;background:#f8f9fa}
+.journalSelectedSpecialist button{border:0;background:transparent;color:var(--ui-brand,#9f2d20);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
