@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pagination, PAGE_SIZES, usePaginatedItems } from '@/modules/ui/pagination/Pagination';
 import { useAuth } from './AuthProvider';
 import { RoleGate } from './RoleGate';
@@ -54,14 +54,23 @@ function JournalEntry({ entry, inbox, specialists, onChange }: {
   entry: Entry; inbox: boolean; specialists: Specialist[]; onChange: (entry: Entry) => void;
 }) {
   const [value, setValue] = useState('');
+  const [specialistQuery, setSpecialistQuery] = useState('');
+  const [selectedSpecialistId, setSelectedSpecialistId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const selected = specialists.find(p => p.id === value);
+  const selected = specialists.find(person => person.id === selectedSpecialistId);
+  const normalizedQuery = specialistQuery.trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
+  const matches = useMemo(() => {
+    if (!normalizedQuery || selected) return [];
+    return specialists.filter(person =>
+      person.displayName.toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').includes(normalizedQuery)
+    ).slice(0, 8);
+  }, [normalizedQuery, selected, specialists]);
   const send = async () => {
-    if (busy || (inbox ? !value.trim() : !selected)) return;
+    if (busy || (inbox ? !value.trim() : !selectedSpecialistId)) return;
     setBusy(true);
     setError(false);
-    const change = inbox ? { comment: value.trim() } : { psychologistId: value };
+    const change = inbox ? { comment: value.trim() } : { psychologistId: selectedSpecialistId };
     try {
       const response = await fetch(`/api/demo-content/wall/${encodeURIComponent(entry.id)}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
@@ -84,13 +93,42 @@ function JournalEntry({ entry, inbox, specialists, onChange }: {
       : <>
         {inbox ? <label>Комментарий автору
           <textarea rows={4} maxLength={5000} disabled={busy} value={value} onChange={e => setValue(e.target.value)} />
-        </label> : <label>Поделиться записью
-          <select disabled={busy} value={value} onChange={e => setValue(e.target.value)}>
-            <option value="">Выберите психолога</option>
-            {specialists.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}
-          </select>
-        </label>}
-        <button className="uiButton" type="button" disabled={busy || !value.trim()} onClick={() => void send()}>
+        </label> : <div className="journalSpecialistSearch">
+          <label htmlFor={`psychologist-search-${entry.id}`}>Кому отправить запись?</label>
+          {selected ? <div className="journalSelectedSpecialist">
+            <span>{selected.displayName}</span>
+            <button type="button" disabled={busy} onClick={() => {
+              setSelectedSpecialistId('');
+              setSpecialistQuery('');
+            }}>Изменить</button>
+          </div> : <>
+            <input
+              id={`psychologist-search-${entry.id}`}
+              type="search"
+              autoComplete="off"
+              placeholder="Начните вводить имя психолога"
+              disabled={busy}
+              value={specialistQuery}
+              onChange={event => {
+                setSpecialistQuery(event.target.value);
+                setSelectedSpecialistId('');
+              }}
+              aria-controls={`psychologist-results-${entry.id}`}
+              aria-expanded={matches.length > 0}
+            />
+            {normalizedQuery && <div className="journalSpecialistResults" id={`psychologist-results-${entry.id}`} role="list">
+              {matches.length ? matches.map(person => <button
+                type="button" role="listitem" key={person.id}
+                onClick={() => {
+                  setSelectedSpecialistId(person.id);
+                  setSpecialistQuery(person.displayName);
+                }}
+              >{person.displayName}</button>) : <p role="status">Психолог не найден. Проверьте написание имени.</p>}
+            </div>}
+          </>}
+        </div>}
+        <button className="uiButton" type="button"
+          disabled={busy || (inbox ? !value.trim() : !selectedSpecialistId)} onClick={() => void send()}>
           {busy ? 'Отправляем…' : inbox ? 'Отправить комментарий' : 'Отправить психологу'}
         </button>
         {error && <p role="alert">Не удалось отправить. Обновите страницу и попробуйте снова.</p>}
