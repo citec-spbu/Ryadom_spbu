@@ -87,3 +87,11 @@ curl -fsS http://localhost:8080/api/v1/practices
 ## Лицензия
 
 [MIT](LICENSE).
+
+## CI/CD и тестовое окружение
+
+Для проекта настроены GitHub Actions для проверки Pull Request: frontend, backend, OpenAPI и Docker.
+
+Docker Compose используется для подготовки единого тестового окружения. После объединения изменений в `develop` workflow собирает и публикует Docker-образы в GitHub Container Registry с тегами по SHA коммита.
+
+Инструкции по запуску тестового окружения, подготовке к развёртыванию и rollback находятся в [документации CI/CD](docs/ci-cd.md).

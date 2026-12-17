@@ -1,0 +1,68 @@
+
+name: Publish test Docker images
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-test-images
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish images
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare image names
+        id: names
+        shell: bash
+        run: |
+          echo "backend=ghcr.io/${GITHUB_REPOSITORY,,}-backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=ghcr.io/${GITHUB_REPOSITORY,,}-frontend" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.names.outputs.backend }}:develop
+            ${{ steps.names.outputs.backend }}:sha-${{ github.sha }}
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.names.outputs.frontend }}:develop
+            ${{ steps.names.outputs.frontend }}:sha-${{ github.sha }}
+
+      - name: Save published image versions
+        run: |
+          echo "Commit: $GITHUB_SHA"
+          echo "Backend: ghcr.io/${GITHUB_REPOSITORY,,}-backend:sha-$GITHUB_SHA"
+          echo "Frontend: ghcr.io/${GITHUB_REPOSITORY,,}-frontend:sha-$GITHUB_SHA"
