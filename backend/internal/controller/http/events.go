@@ -146,7 +146,8 @@ func (c *eventsController) remove(allowEventDeletion bool) fiber.Handler {
 		if err != nil || !strings.EqualFold(parsed.String(), id) {
 			return eventNotFound(ctx)
 		}
-		action, err := c.store.Remove(ctx.UserContext(), parsed.String(), user.ID, allowEventDeletion && canManageEvents(user), user.HasRole("student"))
+		decline := !allowEventDeletion && ctx.Query("decline") == "true"
+		action, err := c.store.Remove(ctx.UserContext(), parsed.String(), user.ID, allowEventDeletion && canManageEvents(user), user.HasRole("student"), decline)
 		if errors.Is(err, sql.ErrNoRows) {
 			return eventNotFound(ctx)
 		}

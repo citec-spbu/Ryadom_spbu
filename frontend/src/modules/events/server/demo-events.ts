@@ -140,7 +140,7 @@ export function registerForMeeting(user: CurrentUser, id: string): Promise<boole
 }
 
 /** Only creator may remove an entire meeting. A student may withdraw only their own assignment. */
-export function removeMeetingForUser(user: CurrentUser, id: string, participationOnly = false): Promise<'deleted' | 'unassigned' | null> {
+export function removeMeetingForUser(user: CurrentUser, id: string, participationOnly = false, decline = false): Promise<'deleted' | 'unassigned' | null> {
   return enqueue(async () => {
     const all = await readAll();
     const index = all.findIndex(meeting => meeting.id === id);
@@ -152,7 +152,11 @@ export function removeMeetingForUser(user: CurrentUser, id: string, participatio
       return 'deleted';
     }
     if (hasRole(user, 'student') && meeting.studentIds.includes(user.id)) {
-      all[index] = { ...meeting, registeredIds: meeting.registeredIds?.filter(id => id !== user.id), studentIds: meeting.studentIds.filter(studentId => studentId !== user.id) };
+      const registered = meeting.registeredIds?.includes(user.id) ?? false;
+      if (registered === decline) return null;
+      all[index] = decline
+        ? { ...meeting, studentIds: meeting.studentIds.filter(studentId => studentId !== user.id) }
+        : { ...meeting, registeredIds: meeting.registeredIds?.filter(studentId => studentId !== user.id) };
       await persist(all);
       return 'unassigned';
     }

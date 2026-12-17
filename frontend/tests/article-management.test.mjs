@@ -66,7 +66,7 @@ test('author management and meeting deletion routes check server-side ownership 
   assert.match(route, /reviseOwnArticle\(user, id, title, body,/);
   assert.match(route, /deleteOwnArticle\(user, id\)/);
   assert.match(route, /hasRole\(user, 'consultant'\)/);
-  assert.match(meetingRoute, /removeMeetingForUser\(user, id, participationOnly\)/);
+  assert.match(meetingRoute, /removeMeetingForUser\(user, id, participationOnly, decline\)/);
   assert.match(page, /Отправить на проверку/);
   assert.match(page, /Да, удалить/);
   assert.match(eventCard, /Подтвердить/);

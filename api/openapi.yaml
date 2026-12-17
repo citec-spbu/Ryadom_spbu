@@ -853,11 +853,15 @@ paths:
     delete:
       tags: [Events]
       summary: Отменить своё участие во встрече
-      description: Убирает текущего студента из участников. Встреча и остальные участники сохраняются.
+      description: Отмена сохраняет приглашение для повторной записи. Отклонить приглашение можно только при отсутствии регистрации.
       operationId: cancelEventParticipation
       security:
         - SessionCookie: []
       parameters:
+        - name: decline
+          in: query
+          description: Явно отклонить приглашение вместо отмены регистрации.
+          schema: { type: boolean, default: false }
         - name: id
           in: path
           required: true

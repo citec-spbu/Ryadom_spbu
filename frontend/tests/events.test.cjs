@@ -90,7 +90,13 @@ function execute(p, stub) {
     assert.equal(await service.removeMeetingForUser(accounts[1], first.id), null, 'a different specialist cannot delete it');
     assert.equal(await service.removeMeetingForUser(accounts[2], second.id), null, 'unassigned student has no access');
     assert.equal(await service.removeMeetingForUser(accounts[2], first.id), 'unassigned');
-    assert.equal((await service.listAssignedMeetings(accounts[2])).length, 0, 'removed from this student only');
+    assert.equal((await service.listAssignedMeetings(accounts[2]))[0].registered, false);
+    assert.equal(await service.removeMeetingForUser(accounts[2], first.id, true), null, 'repeat cancellation preserves invitation');
+    assert.equal(await service.registerForMeeting(accounts[2], first.id), true);
+    assert.equal(await service.removeMeetingForUser(accounts[2], first.id, true, true), null);
+    assert.equal(await service.removeMeetingForUser(accounts[2], first.id, true), 'unassigned');
+    assert.equal(await service.removeMeetingForUser(accounts[2], first.id, true, true), 'unassigned');
+    assert.equal((await service.listAssignedMeetings(accounts[2])).length, 0);
     assert.equal((await service.listAssignedMeetings(accounts[3])).length, 2, 'other student schedule intact');
     assert.deepEqual((await service.listCreatedMeetings(accounts[0]))[0].participants.map(p => p.id), ['s2']);
     assert.equal(await service.removeMeetingForUser(accounts[2], first.id), null, 'cannot withdraw twice');
@@ -108,9 +114,10 @@ function execute(p, stub) {
     });
     assert.equal((await service.listCreatedMeetings(allRoles))[0].id, ownMeeting.id);
     assert.equal((await service.listAssignedMeetings(allRoles))[0].id, ownMeeting.id);
+    assert.equal(await service.registerForMeeting(allRoles, ownMeeting.id), true);
     assert.equal(await service.removeMeetingForUser(allRoles, ownMeeting.id, true), 'unassigned');
-    assert.deepEqual((await service.listCreatedMeetings(allRoles))[0].participants.map(p => p.id), ['s1']);
-    assert.equal((await service.listAssignedMeetings(allRoles)).length, 0);
+    assert.deepEqual((await service.listCreatedMeetings(allRoles))[0].participants.map(p => p.id), ['all','s1']);
+    assert.equal((await service.listAssignedMeetings(allRoles)).length, 1);
     assert.equal(await service.removeMeetingForUser(allRoles, ownMeeting.id), 'deleted');
   } finally { process.chdir(original); fs.rmSync(work, { recursive: true, force: true }); }
   console.log('PASS: role, search, date/time, creation, ownership, and participant privacy checks');

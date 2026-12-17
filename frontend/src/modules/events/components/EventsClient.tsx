@@ -176,13 +176,15 @@ function StudentEvents({ userId }: { userId: string }) {
     } catch { setNotice('Не удалось записаться. Проверьте, что встреча ещё доступна.'); }
     finally { setRemovingId(null); }
   };
-  const remove = async (id: string) => {
+  const remove = async (id: string, decline: boolean) => {
     setRemovingId(id); setNotice('');
     try {
-      const response = await fetch(`/api/demo-events/${encodeURIComponent(id)}?scope=assigned`, { method: 'DELETE', credentials: 'same-origin' });
-      if (!response.ok) throw new Error('Не удалось отменить участие во встрече.');
-      setEvents(current => current.filter(event => event.id !== id));
-      setNotice('Ваше участие отменено. Остальные участники сохраняют свои записи.');
+      const query = decline ? 'scope=assigned&decline=true' : 'scope=assigned';
+      const response = await fetch(`/api/demo-events/${encodeURIComponent(id)}?${query}`, { method: 'DELETE', credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Не удалось изменить участие. Обновите список встреч.');
+      setEvents(current => decline ? current.filter(event => event.id !== id)
+        : current.map(event => event.id === id ? { ...event, registered: false } : event));
+      setNotice(decline ? 'Приглашение отклонено.' : 'Участие отменено. До начала встречи можно записаться снова.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Ошибка отмены.'); }
     finally { setRemovingId(null); }
   };
@@ -196,7 +198,7 @@ function StudentEvents({ userId }: { userId: string }) {
     {status === 'ready' && <>
       <p className="meetingCount">Найдено: {visible.length}. По дате и времени — хронологически.</p>
       {visible.length === 0 ? <p className="staffNotice">{q ? 'Ничего не найдено.' : 'У вас пока нет приглашений.'}</p>
-        : <div className="meetingList">{paged.pageItems.map(event => <EventCard key={event.id} event={event} onRegister={register} onRemove={id => void remove(id)} removeBusy={removingId !== null} removeLabel={event.registered ? 'Отменить участие' : 'Отклонить приглашение'} />)}</div>}
+        : <div className="meetingList">{paged.pageItems.map(event => <EventCard key={event.id + String(event.registered)} event={event} onRegister={register} onRemove={id => void remove(id, !event.registered)} removeBusy={removingId !== null} removeLabel={event.registered ? 'Отменить участие' : 'Отклонить приглашение'} />)}</div>}
       <Pagination {...paged} onPageChange={paged.setPage} label="назначенные встречи" />
     </>}
   </div>;

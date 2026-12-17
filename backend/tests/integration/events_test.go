@@ -144,8 +144,16 @@ func TestEventFrontendContract(t *testing.T) {
 		}
 	}
 	checkAction(student, "unassigned")
-	if len(assignedList(student)) != 0 || len(assignedList(otherStudent)) != 1 {
+	authRequest(t, server, "DELETE", signup, nil, student, 404).Body.Close()
+	if got := assignedList(student); len(got) != 1 || string(got[0]["registered"]) != "false" || len(assignedList(otherStudent)) != 1 {
 		t.Fatal("canceling participation changed the wrong assignments")
+	}
+	authRequest(t, server, "POST", signup, nil, student, 200).Body.Close()
+	authRequest(t, server, "DELETE", signup+"?decline=true", nil, student, 404).Body.Close()
+	authRequest(t, server, "DELETE", signup, nil, student, 200).Body.Close()
+	authRequest(t, server, "DELETE", signup+"?decline=true", nil, student, 200).Body.Close()
+	if len(assignedList(student)) != 0 {
+		t.Fatal("declined invitation is still visible")
 	}
 	checkAction(organizer, "deleted")
 	if len(assignedList(otherStudent)) != 0 || len(staffList(organizer)) != 0 {

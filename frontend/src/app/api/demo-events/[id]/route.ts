@@ -10,16 +10,18 @@ const headers = { 'Cache-Control': 'no-store' };
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const participationOnly = request.nextUrl.searchParams.get('scope') === 'assigned';
+  const decline = participationOnly && request.nextUrl.searchParams.get('decline') === 'true';
   if (backendAuthEnabled()) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return backendAuthError(404, 'not_found');
     const suffix = participationOnly ? '/participation' : '';
-    return forwardBackendAuth(request, `/api/v1/events/${encodeURIComponent(id)}${suffix}`);
+    return forwardBackendAuth(request, `/api/v1/events/${encodeURIComponent(id)}${suffix}`,
+      decline ? new URLSearchParams({ decline: 'true' }) : undefined);
   }
   const user = await getDemoUser();
   if (!user) return NextResponse.json({ error: 'unauthenticated' }, { status: 401, headers });
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'not_found' }, { status: 404, headers });
   try {
-    const result = await removeMeetingForUser(user, id, participationOnly);
+    const result = await removeMeetingForUser(user, id, participationOnly, decline);
     if (!result) return NextResponse.json({ error: 'not_found' }, { status: 404, headers });
     return NextResponse.json({ action: result }, { headers });
   } catch {

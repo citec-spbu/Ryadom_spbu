@@ -148,7 +148,7 @@ func (s *Store) Create(ctx context.Context, creatorID string, input core.CreateE
 	return item, tx.Commit()
 }
 
-func (s *Store) Remove(ctx context.Context, eventID, actorID string, manage, student bool) (string, error) {
+func (s *Store) Remove(ctx context.Context, eventID, actorID string, manage, student, decline bool) (string, error) {
 	if !manage && !student {
 		return "", sql.ErrNoRows
 	}
@@ -173,7 +173,12 @@ func (s *Store) Remove(ctx context.Context, eventID, actorID string, manage, stu
 	if !student {
 		return "", sql.ErrNoRows
 	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM event_participants WHERE event_id = $1 AND student_id = $2", eventID, actorID)
+	// A repeated cancellation must never be treated as a decision to decline.
+	query := "UPDATE event_participants SET registered = FALSE WHERE event_id = $1 AND student_id = $2 AND registered"
+	if decline {
+		query = "DELETE FROM event_participants WHERE event_id = $1 AND student_id = $2 AND NOT registered"
+	}
+	result, err := tx.ExecContext(ctx, query, eventID, actorID)
 	if err != nil {
 		return "", err
 	}
