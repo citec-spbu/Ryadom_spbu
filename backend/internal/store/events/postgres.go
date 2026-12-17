@@ -3,7 +3,6 @@ package events
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"sort"
 
@@ -33,13 +32,15 @@ const (
 		left(e.scheduled_time::text, 5), e.address, e.created_at,
 		organizer.id, organizer.username, organizer.display_name`
 	participantFields = `
-		COALESCE((
-			SELECT jsonb_agg(jsonb_build_object(
-				'id', u.id::text, 'username', u.username, 'displayName', u.display_name, 'registered', p.registered
-			) ORDER BY u.id)
-			FROM event_participants p JOIN auth_users u ON u.id = p.student_id
-			WHERE p.event_id = e.id
-		), '[]'::jsonb)`
+        e.invited_count, (SELECT count(*) FROM event_participants r WHERE r.event_id = e.id AND r.registered)`
+	// Explicit invitations have a participant row. Broadcasts use the historical
+	// roster until a student responds. Never expose a declined invitation again.
+	invitationJoin = `
+        LEFT JOIN event_participants p ON p.event_id = e.id AND p.student_id = $1
+        WHERE NOT COALESCE(p.declined, FALSE) AND (p.student_id IS NOT NULL OR EXISTS (
+            SELECT 1 FROM student_membership m WHERE m.student_id = $1
+            AND m.joined <= e.roster_revision AND (m.departed IS NULL OR e.roster_revision < m.departed)
+        ))`
 	eventSource = `
 		FROM events e JOIN auth_users organizer ON organizer.id = e.creator_id`
 	eventOrder = ` ORDER BY e.scheduled_date, e.scheduled_time, e.id`
@@ -65,8 +66,7 @@ func (s *Store) ListCreated(ctx context.Context, userID string) ([]core.CreatedE
 }
 
 func (s *Store) ListAssigned(ctx context.Context, userID string) ([]core.AssignedEvent, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+eventFields+", p.registered"+eventSource+
-		" JOIN event_participants p ON p.event_id = e.id WHERE p.student_id = $1"+eventOrder, userID)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+eventFields+", COALESCE(p.registered, FALSE)"+eventSource+invitationJoin+eventOrder, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -118,26 +118,33 @@ func (s *Store) Create(ctx context.Context, creatorID string, input core.CreateE
 	defer tx.Rollback()
 
 	var id string
-	if err := tx.QueryRowContext(ctx, `
-		INSERT INTO events (creator_id, title, scheduled_date, scheduled_time, address)
-		VALUES ($1, $2, $3::date, $4::time, $5) RETURNING id
-	`, creatorID, input.Title, input.Date, input.Time, input.Address).Scan(&id); err != nil {
-		return core.CreatedEvent{}, err
-	}
-	result, err := tx.ExecContext(ctx, `
-        INSERT INTO event_participants (event_id, student_id)
-        SELECT $1,id FROM auth_users WHERE roles ? 'student'
-        AND ($3::boolean OR id = ANY($2::bigint[])) ORDER BY id FOR SHARE
-    `, id, studentIDs, input.SendToAll)
-	if err != nil {
-		return core.CreatedEvent{}, err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return core.CreatedEvent{}, err
-	}
-	if count == 0 || (!input.SendToAll && count != int64(len(studentIDs))) {
+	err = tx.QueryRowContext(ctx, `
+        INSERT INTO events (creator_id, title, scheduled_date, scheduled_time, address, roster_revision, invited_count)
+        SELECT $1, $2, $3::date, $4::time, $5, CASE WHEN $6 THEN revision END,
+            CASE WHEN $6 THEN size ELSE $7::bigint END
+        FROM student_roster WHERE NOT $6 OR size > 0 RETURNING id
+    `, creatorID, input.Title, input.Date, input.Time, input.Address, input.SendToAll, len(studentIDs)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
 		return core.CreatedEvent{}, ErrInvalidStudents
+	}
+	if err != nil {
+		return core.CreatedEvent{}, err
+	}
+	if !input.SendToAll {
+		result, err := tx.ExecContext(ctx, `
+            INSERT INTO event_participants (event_id, student_id)
+            SELECT $1,id FROM auth_users WHERE roles ? 'student' AND id = ANY($2::bigint[]) ORDER BY id FOR SHARE
+        `, id, studentIDs)
+		if err != nil {
+			return core.CreatedEvent{}, err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return core.CreatedEvent{}, err
+		}
+		if count == 0 || count != int64(len(studentIDs)) {
+			return core.CreatedEvent{}, ErrInvalidStudents
+		}
 	}
 
 	item, err := scanCreated(tx.QueryRowContext(ctx, "SELECT "+eventFields+", "+participantFields+eventSource+
@@ -153,55 +160,30 @@ func (s *Store) Remove(ctx context.Context, eventID, actorID string, manage, stu
 		return "", sql.ErrNoRows
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
-
-	var creatorID string
-	if err := tx.QueryRowContext(ctx, "SELECT creator_id FROM events WHERE id = $1 FOR UPDATE", eventID).Scan(&creatorID); err != nil {
-		return "", err
-	}
-
-	if manage && creatorID == actorID {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM events WHERE id = $1", eventID); err != nil {
-			return "", err
+	if manage {
+		var deleted string
+		err := s.db.QueryRowContext(ctx, "DELETE FROM events WHERE id=$1 AND creator_id=$2 RETURNING id", eventID, actorID).Scan(&deleted)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return ActionDeleted, err
 		}
-		return ActionDeleted, tx.Commit()
 	}
 	if !student {
 		return "", sql.ErrNoRows
 	}
-	// A repeated cancellation must never be treated as a decision to decline.
-	query := "UPDATE event_participants SET registered = FALSE WHERE event_id = $1 AND student_id = $2 AND registered"
 	if decline {
-		query = "DELETE FROM event_participants WHERE event_id = $1 AND student_id = $2 AND NOT registered"
+		return ActionUnassigned, s.respond(ctx, eventID, actorID, false)
 	}
-	result, err := tx.ExecContext(ctx, query, eventID, actorID)
-	if err != nil {
-		return "", err
-	}
-	removed, err := result.RowsAffected()
-	if err != nil {
-		return "", err
-	}
-	if removed == 0 {
-		return "", sql.ErrNoRows
-	}
-	return ActionUnassigned, tx.Commit()
+	// A repeated cancellation is never a decline.
+	err := s.db.QueryRowContext(ctx, `
+        UPDATE event_participants SET registered = FALSE
+        WHERE event_id = $1 AND student_id = $2 AND registered RETURNING event_id`, eventID, actorID).Scan(&eventID)
+	return ActionUnassigned, err
 }
 
 func scanCreated(row interface{ Scan(...any) error }) (core.CreatedEvent, error) {
 	var item core.CreatedEvent
-	var participants []byte
-	if err := row.Scan(append(eventDestinations(&item.Event), &participants)...); err != nil {
-		return core.CreatedEvent{}, err
-	}
-	if err := json.Unmarshal(participants, &item.Participants); err != nil {
-		return core.CreatedEvent{}, err
-	}
-	return item, nil
+	err := row.Scan(append(eventDestinations(&item.Event), &item.InvitedCount, &item.RegisteredCount)...)
+	return item, err
 }
 
 func eventDestinations(item *core.Event) []any {
@@ -212,9 +194,51 @@ func eventDestinations(item *core.Event) []any {
 }
 
 func (s *Store) Register(ctx context.Context, id, student string) error {
+	return s.respond(ctx, id, student, true)
+}
+
+func (s *Store) respond(ctx context.Context, id, student string, register bool) error {
 	return s.db.QueryRowContext(ctx, `
- UPDATE event_participants p SET registered=TRUE FROM events e
- WHERE p.event_id=e.id AND e.id=$1 AND p.student_id=$2
- AND e.scheduled_date + e.scheduled_time > (NOW() AT TIME ZONE 'Europe/Moscow')
- RETURNING p.event_id`, id, student).Scan(&id)
+        INSERT INTO event_participants AS target (event_id, student_id, registered, declined)
+        SELECT e.id, $1::bigint, $3::boolean, NOT $3 FROM events e`+invitationJoin+`
+        AND e.id = $2 AND (NOT $3 OR e.scheduled_date + e.scheduled_time > (NOW() AT TIME ZONE 'Europe/Moscow'))
+        ON CONFLICT (event_id,student_id) DO UPDATE SET registered = EXCLUDED.registered, declined = EXCLUDED.declined
+        WHERE NOT target.declined AND ($3 OR NOT target.registered)
+        RETURNING event_id`, student, id, register).Scan(&id)
+}
+
+// Attendees returns only confirmed students, scoped to the creator, in stable pages.
+func (s *Store) Attendees(ctx context.Context, id, creator string, offset int) ([]core.EventUser, error) {
+	rows, err := s.db.QueryContext(ctx, `
+        SELECT u.id, u.username, u.display_name
+        FROM events e LEFT JOIN LATERAL (
+            SELECT student_id FROM event_participants
+            WHERE event_id=e.id AND registered ORDER BY student_id LIMIT 50 OFFSET $3
+        ) r ON TRUE LEFT JOIN auth_users u ON u.id=r.student_id
+        WHERE e.id=$1 AND e.creator_id=$2 ORDER BY u.id`, id, creator, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []core.EventUser{}
+	found := false
+	for rows.Next() {
+		found = true
+		var item core.EventUser
+		var studentID, username, displayName sql.NullString
+		if err := rows.Scan(&studentID, &username, &displayName); err != nil {
+			return nil, err
+		}
+		if studentID.Valid {
+			item.ID, item.Username, item.DisplayName = studentID.String, username.String, displayName.String
+			items = append(items, item)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, sql.ErrNoRows
+	}
+	return items, nil
 }

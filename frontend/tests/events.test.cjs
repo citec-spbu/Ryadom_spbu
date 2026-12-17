@@ -64,13 +64,19 @@ function execute(p, stub) {
     await assert.rejects(service.createMeeting(accounts[2], {}));
     await assert.rejects(service.createMeeting(accounts[0], { title: 'Bad', date: '2030-01-01', time: '09:00', address: 'A', studentIds: ['a1'] }), /invalid_students/);
     const first = await service.createMeeting(accounts[0], { title: 'Консультация', date: '2030-01-01', time: '09:00', address: 'СПбГУ, аудитория 5', studentIds: [], sendToAll: true });
-    assert.equal(first.participants.length, 2);
+    assert.equal(first.invitedCount, 2);
+    assert.equal(first.registeredCount, 0);
+    assert.equal('participants' in first, false);
+    assert.equal(await service.listAttendees(accounts[1], first.id, 0), null);
+    await assert.rejects(service.listAttendees(accounts[2], first.id, 0));
     const second = await service.createMeeting(accounts[1], { title: 'Другой консультант', date: '2030-01-02', time: '11:00', address: 'Онлайн', studentIds: ['s2'] });
     assert.ok(second.id);
     assert.equal(await service.registerForMeeting(accounts[2], second.id), false);
     assert.equal(await service.registerForMeeting(accounts[2], first.id), true);
     assert.equal(await service.registerForMeeting(accounts[2], first.id), true);
-    assert.deepEqual((await service.listCreatedMeetings(accounts[0]))[0].participants.filter(p => p.registered).map(p => p.id), ['s1']);
+    assert.equal((await service.listCreatedMeetings(accounts[0]))[0].registeredCount, 1);
+    assert.deepEqual((await service.listAttendees(accounts[0], first.id, 0)).map(p => p.id), ['s1']);
+    assert.deepEqual(await service.listAttendees(accounts[0], first.id, 50), []);
     assert.equal((await service.listAssignedMeetings(accounts[2]))[0].registered, true);
     assert.equal((await service.listAssignedMeetings(accounts[3]))[0].registered, false);
     assert.equal((await service.listCreatedMeetings(accounts[0])).length, 1, 'specialist sees only own meetings');
@@ -98,7 +104,7 @@ function execute(p, stub) {
     assert.equal(await service.removeMeetingForUser(accounts[2], first.id, true, true), 'unassigned');
     assert.equal((await service.listAssignedMeetings(accounts[2])).length, 0);
     assert.equal((await service.listAssignedMeetings(accounts[3])).length, 2, 'other student schedule intact');
-    assert.deepEqual((await service.listCreatedMeetings(accounts[0]))[0].participants.map(p => p.id), ['s2']);
+    assert.deepEqual(await service.listAttendees(accounts[0], first.id, 0), []);
     assert.equal(await service.removeMeetingForUser(accounts[2], first.id), null, 'cannot withdraw twice');
     assert.equal(await service.removeMeetingForUser(accounts[0], first.id), 'deleted');
     assert.equal((await service.listCreatedMeetings(accounts[0])).length, 0);
@@ -116,7 +122,7 @@ function execute(p, stub) {
     assert.equal((await service.listAssignedMeetings(allRoles))[0].id, ownMeeting.id);
     assert.equal(await service.registerForMeeting(allRoles, ownMeeting.id), true);
     assert.equal(await service.removeMeetingForUser(allRoles, ownMeeting.id, true), 'unassigned');
-    assert.deepEqual((await service.listCreatedMeetings(allRoles))[0].participants.map(p => p.id), ['all','s1']);
+    assert.equal((await service.listCreatedMeetings(allRoles))[0].invitedCount, 2);
     assert.equal((await service.listAssignedMeetings(allRoles)).length, 1);
     assert.equal(await service.removeMeetingForUser(allRoles, ownMeeting.id), 'deleted');
   } finally { process.chdir(original); fs.rmSync(work, { recursive: true, force: true }); }

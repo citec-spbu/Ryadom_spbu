@@ -13,8 +13,8 @@ export type MeetingBase = Readonly<{
   createdAt: string;
 }>;
 
-/** Only a creator can receive the participant list. */
-export type StaffMeeting = MeetingBase & Readonly<{ participants: (EventUser & { registered: boolean })[] }>;
+/** The creator loads confirmed attendees separately. */
+export type StaffMeeting = MeetingBase & Readonly<{ invitedCount: number; registeredCount: number }>;
 /** Student responses intentionally omit other participants. */
 export type StudentMeeting = MeetingBase & Readonly<{ registered: boolean }>;
 export type MeetingView = StudentMeeting | StaffMeeting;
@@ -71,7 +71,7 @@ export function searchMeetings<T extends MeetingView>(meetings: readonly T[], qu
   if (!terms.length) return [...meetings];
   return meetings.filter(meeting => {
     const dateParts = meeting.date.split('-');
-    const participantFields = 'participants' in meeting
+    const participantFields = 'participants' in meeting && Array.isArray(meeting.participants)
       ? meeting.participants.flatMap(p => [p.displayName, p.username]) : [];
     const haystack = normalizeSearch([
       meeting.title, meeting.address, meeting.date, meeting.time,

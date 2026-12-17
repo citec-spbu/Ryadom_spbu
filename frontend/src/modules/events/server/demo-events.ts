@@ -12,6 +12,7 @@ type StoredMeeting = CreateMeetingInput & Readonly<{
   id: string;
   creatorId: string;
   registeredIds?: string[];
+  invitedCount?: number;
   createdAt: string;
 }>;
 const storagePath = () => path.join(process.cwd(), '.demo-data', 'events.json');
@@ -45,15 +46,22 @@ async function persist(items: StoredMeeting[]): Promise<void> {
 /** A specialist only sees meetings they created, never all meetings globally. */
 export async function listCreatedMeetings(user: CurrentUser): Promise<StaffMeeting[]> {
   if (!canManageMeetings(user)) throw new Error('forbidden');
-  const accounts = await listDemoUsers();
-  const byId = new Map(accounts.map(a => [a.id, a]));
   return sortMeetings((await readAll()).filter(m => m.creatorId === user.id).map(meeting => ({
     id: meeting.id, title: meeting.title, date: meeting.date, time: meeting.time,
     address: meeting.address, createdAt: meeting.createdAt,
     organizer: publicUser(user),
-    participants: meeting.studentIds.map(id => byId.get(id)).filter((a): a is CurrentUser => Boolean(a))
-      .map(a => ({ ...publicUser(a), registered: meeting.registeredIds?.includes(a.id) ?? false })),
+    invitedCount: meeting.invitedCount ?? meeting.studentIds.length,
+    registeredCount: meeting.registeredIds?.length ?? 0,
   })));
+}
+
+export async function listAttendees(user: CurrentUser, id: string, offset: number): Promise<EventUser[] | null> {
+  if (!canManageMeetings(user)) throw new Error('forbidden');
+  const meeting = (await readAll()).find(m => m.id === id && m.creatorId === user.id);
+  if (!meeting) return null;
+  const registered = new Set(meeting.registeredIds);
+  return (await listDemoUsers()).filter(u => registered.has(u.id))
+    .sort((a, b) => a.id.localeCompare(b.id)).slice(offset, offset + 50).map(publicUser);
 }
 
 /** Do not include participants: a student cannot learn other attendees' identities. */
@@ -111,15 +119,14 @@ export async function createMeeting(user: CurrentUser, data: unknown): Promise<S
     if (!validStudentIds.size || !ids.every(id => validStudentIds.has(id as string))) throw new MeetingInputError('invalid_students');
     const meeting: StoredMeeting = {
       id: randomUUID(), creatorId: user.id, createdAt: new Date().toISOString(),
-      title, date, time, address, studentIds: raw.sendToAll ? [...validStudentIds] : ids as string[],
+      title, date, time, address, invitedCount: raw.sendToAll ? validStudentIds.size : ids.length,
+      studentIds: raw.sendToAll ? [...validStudentIds] : ids as string[],
     };
     const existing = await readAll();
     await persist([...existing, meeting]);
-    const participants = accounts.filter(u => raw.sendToAll ? validStudentIds.has(u.id) : ids.includes(u.id))
-      .map(u => ({ ...publicUser(u), registered: false }));
     return {
       id: meeting.id, title, date, time, address, createdAt: meeting.createdAt,
-      organizer: publicUser(user), participants,
+      organizer: publicUser(user), invitedCount: meeting.studentIds.length, registeredCount: 0,
     };
   });
 }

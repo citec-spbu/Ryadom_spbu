@@ -29,17 +29,11 @@ function StaffEvents({ userId }: { userId: string }) {
   const load = useCallback(async (signal?: AbortSignal) => {
     setState('loading');
     try {
-      const [eventsResponse, studentsResponse] = await Promise.all([
-        fetch('/api/demo-events?scope=created', { cache: 'no-store', signal }),
-        fetch('/api/demo-events/students', { cache: 'no-store', signal }),
-      ]);
-      if (!eventsResponse.ok || !studentsResponse.ok) throw new Error('Не удалось загрузить встречи или студентов.');
-      const [eventsData, studentsData]: [{ events: StaffMeeting[] }, { students: EventUser[] }] = await Promise.all([
-        eventsResponse.json(), studentsResponse.json(),
-      ]);
+      const response = await fetch('/api/demo-events?scope=created', { cache: 'no-store', signal });
+      if (!response.ok) throw new Error('Не удалось загрузить встречи.');
+      const data: { events: StaffMeeting[] } = await response.json();
       if (!signal?.aborted) {
-        setMeetings(sortMeetings(eventsData.events));
-        setStudents(studentsData.students);
+        setMeetings(sortMeetings(data.events));
         setState('ready');
       }
     } catch { if (!signal?.aborted) setState('error'); }
@@ -49,6 +43,17 @@ function StaffEvents({ userId }: { userId: string }) {
     void load(controller.signal);
     return () => controller.abort();
   }, [load, userId]);
+
+  const [directory, setDirectory] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const loadStudents = async () => {
+    setDirectory('loading');
+    try {
+      const response = await fetch('/api/demo-events/students', { cache: 'no-store' });
+      if (!response.ok) throw new Error('unavailable');
+      setStudents((await response.json()).students);
+      setDirectory('ready');
+    } catch { setDirectory('error'); }
+  };
 
   const visibleMeetings = useMemo(() => searchMeetings(meetings, q), [meetings, q]);
   const foundStudents = useMemo(() => searchStudents(students, studentQuery), [students, studentQuery]);
@@ -108,17 +113,21 @@ function StaffEvents({ userId }: { userId: string }) {
       <label htmlFor="meeting-address">Адрес встречи</label>
       <input required minLength={1} maxLength={300} id="meeting-address" value={address} onChange={e => setAddress(e.target.value)} placeholder="Адрес, аудитория или ссылка на онлайн-встречу" />
       <fieldset className="meetingStudents">
-        <legend>Приглашения ({sendToAll ? students.length : selected.length} выбрано)</legend>
-        <button type="button" className="uiButtonSecondary" disabled={busy || !students.length}
+        <legend>Приглашения ({sendToAll ? 'все студенты' : selected.length})</legend>
+        <button type="button" className="uiButtonSecondary" disabled={busy}
           aria-pressed={sendToAll} onClick={() => setSendToAll(v => !v)}>
           {sendToAll ? 'Выбрать вручную' : 'Отправить всем'}
         </button>
         {sendToAll ? <p role="status">Приглашение получат все студенты после создания события.</p> : <>
+        {(directory === 'idle' || directory === 'error') && <button type="button" className="uiButtonSecondary"
+          onClick={() => void loadStudents()}>{directory === 'idle' ? 'Выбрать студентов' : 'Повторить загрузку'}</button>}
+        {directory === 'ready' && <>
         <label htmlFor="student-search">Поиск по ФИ или логину</label>
         <input id="student-search" type="search" value={studentQuery} onChange={e => setStudentQuery(e.target.value)} placeholder="Имя, фамилия или student.demo" autoComplete="off" />
-        {state === 'loading' && <p role="status">Загружаем список студентов…</p>}
-        {state === 'error' && <p role="alert">Не удалось получить список студентов.</p>}
-        {state === 'ready' && <div className="meetingStudentsList">
+        </>}
+        {directory === 'loading' && <p role="status">Загружаем список студентов…</p>}
+        {directory === 'error' && <p role="alert">Не удалось получить список студентов.</p>}
+        {directory === 'ready' && <div className="meetingStudentsList">
           {foundStudents.length === 0 && <p>Студенты не найдены.</p>}
           {pagedStudents.pageItems.map(student => <label className="meetingStudent" key={student.id}>
             <input type="checkbox" checked={selected.includes(student.id)} onChange={e =>
@@ -127,7 +136,7 @@ function StaffEvents({ userId }: { userId: string }) {
             <span><strong>{student.displayName}</strong><small>{student.username}</small></span>
           </label>)}
         </div>}
-        {state === 'ready' && <Pagination {...pagedStudents} onPageChange={pagedStudents.setPage} label="выбор студентов" />}
+        {directory === 'ready' && <Pagination {...pagedStudents} onPageChange={pagedStudents.setPage} label="выбор студентов" />}
         </>}
       </fieldset>
       <button className="uiButton meetingSave" type="submit" disabled={busy || state !== 'ready' || (!sendToAll && !selected.length)}>
@@ -136,7 +145,7 @@ function StaffEvents({ userId }: { userId: string }) {
     </form>}
     <label className="meetingSearchLabel" htmlFor="events-search">Поиск по событиям</label>
     <input className="meetingSearch" id="events-search" type="search" value={q} onChange={e => setQ(e.target.value)}
-      placeholder="Название, дата, время, адрес, ФИ или логин участников" />
+      placeholder="Название, дата, время или адрес" />
     {state === 'loading' && <p role="status">Загружаем события…</p>}
     {state === 'error' && <div role="alert">Встречи временно недоступны. <button type="button" onClick={() => void load()}>Повторить</button></div>}
     {state === 'ready' && <>

@@ -655,7 +655,7 @@ paths:
       description: |
         scope=assigned возвращает встречи, назначенные текущему студенту,
         без списка других участников. scope=created возвращает только встречи,
-        созданные текущим консультантом или психологом, со списками участников.
+        созданные текущим консультантом или психологом, с количеством приглашённых и записавшихся.
         Если scope пуст, для консультанта или психолога выбирается created,
         для студента — assigned. Список сортируется по дате и времени.
       operationId: listEvents
@@ -709,7 +709,7 @@ paths:
     post:
       tags: [Events]
       summary: Назначить встречу студентам
-      description: Доступно консультанту или психологу. Дата и время задаются по Москве.
+      description: Доступно консультанту или психологу. Дата и время задаются по Москве. При sendToAll учитывается состав студентов на момент создания.
       operationId: createEvent
       security:
         - SessionCookie: []
@@ -774,6 +774,47 @@ paths:
           $ref: '#/components/responses/AuthenticationRequired'
         '403':
           $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/EventStorageUnavailable'
+
+  /api/v1/events/{id}/participants:
+    get:
+      tags: [Events]
+      summary: Получить до 50 записавшихся на встречу в порядке идентификаторов
+      description: Доступно только создателю встречи. Отменившие участие и приглашённые без регистрации в список не входят.
+      operationId: listRegisteredParticipants
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Страница списка записавшихся
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [participants]
+                properties:
+                  participants:
+                    type: array
+                    maxItems: 50
+                    items:
+                      $ref: '#/components/schemas/EventUser'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '404':
+          description: Встреча не найдена или недоступна
         '503':
           $ref: '#/components/responses/EventStorageUnavailable'
 
@@ -1337,17 +1378,16 @@ components:
       allOf:
         - $ref: '#/components/schemas/EventBase'
         - type: object
-          required: [participants]
+          required: [invitedCount, registeredCount]
           properties:
-            participants:
-              type: array
-              items:
-                allOf:
-                  - $ref: '#/components/schemas/EventUser'
-                  - type: object
-                    required: [registered]
-                    properties:
-                      registered: { type: boolean }
+            invitedCount:
+              type: integer
+              minimum: 0
+              description: Число получателей на момент создания встречи.
+            registeredCount:
+              type: integer
+              minimum: 0
+              description: Число действующих регистраций.
 
     CreateEventRequest:
       type: object

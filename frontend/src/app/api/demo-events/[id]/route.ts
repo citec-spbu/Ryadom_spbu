@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendAuthEnabled, backendAuthError, forwardBackendAuth } from '@/modules/auth/server/backend-auth';
 import { getDemoUser } from '@/modules/auth/server/demo-auth';
-import { registerForMeeting, removeMeetingForUser } from '@/modules/events/server/demo-events';
+import { canManageMeetings, listAttendees, registerForMeeting, removeMeetingForUser } from '@/modules/events/server/demo-events';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,6 +39,26 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     if (!await registerForMeeting(user, id)) return backendAuthError(404, 'not_found');
     return NextResponse.json({ registered: true }, { headers });
+  } catch {
+    return backendAuthError(503, 'storage_unavailable');
+  }
+}
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return backendAuthError(404, 'not_found');
+  const offset = Number(request.nextUrl.searchParams.get('offset') ?? '0');
+  if (!Number.isSafeInteger(offset) || offset < 0) return backendAuthError(400, 'invalid_fields');
+  if (backendAuthEnabled()) {
+    return forwardBackendAuth(request, `/api/v1/events/${id}/participants`, new URLSearchParams({ offset: String(offset) }));
+  }
+  const user = await getDemoUser();
+  if (!user) return backendAuthError(401, 'unauthenticated');
+  if (!canManageMeetings(user)) return backendAuthError(403, 'forbidden');
+  try {
+    const participants = await listAttendees(user, id, offset);
+    if (!participants) return backendAuthError(404, 'not_found');
+    return NextResponse.json({ participants }, { headers });
   } catch {
     return backendAuthError(503, 'storage_unavailable');
   }

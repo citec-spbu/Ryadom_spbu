@@ -23,14 +23,10 @@ type AssignedEvent struct {
 	Registered bool `json:"registered"`
 }
 
-type Invitation struct {
-	EventUser
-	Registered bool `json:"registered"`
-}
-
 type CreatedEvent struct {
 	Event
-	Participants []Invitation `json:"participants"`
+	InvitedCount    int64 `json:"invitedCount"`
+	RegisteredCount int64 `json:"registeredCount"`
 }
 
 type CreateEventInput struct {

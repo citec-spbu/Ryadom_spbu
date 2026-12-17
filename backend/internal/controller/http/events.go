@@ -35,6 +35,7 @@ func (r *Router) mountEvents(v1 fiber.Router, db *sql.DB) {
 	group := v1.Group("/events", r.authRequest)
 	group.Get("/", controller.list)
 	group.Get("/students", controller.listStudents)
+	group.Get("/:id/participants", controller.attendees)
 	group.Post("/", controller.create)
 	group.Post("/:id/participation", controller.register)
 	group.Delete("/:id/participation", controller.remove(false))
@@ -238,4 +239,31 @@ func (c *eventsController) register(ctx *fiber.Ctx) error {
 		return c.storageError(ctx, err)
 	}
 	return ctx.JSON(fiber.Map{"registered": true})
+}
+
+func (c *eventsController) attendees(ctx *fiber.Ctx) error {
+	user, err := c.user(ctx)
+	if user == nil || err != nil {
+		return err
+	}
+	if !canManageEvents(user) {
+		return eventForbidden(ctx)
+	}
+	id := ctx.Params("id")
+	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
+		return eventNotFound(ctx)
+	}
+	offset, err := strconv.Atoi(ctx.Query("offset", "0"))
+	if err != nil || offset < 0 {
+		return invalidEventFields(ctx)
+	}
+	participants, err := c.store.Attendees(ctx.UserContext(), id, user.ID, offset)
+	if errors.Is(err, sql.ErrNoRows) {
+		return eventNotFound(ctx)
+	}
+	if err != nil {
+		return c.storageError(ctx, err)
+	}
+	ctx.Set("Cache-Control", "private, no-store")
+	return ctx.JSON(fiber.Map{"participants": participants})
 }

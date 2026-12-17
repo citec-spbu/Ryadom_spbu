@@ -151,7 +151,7 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	assigned(1)
 	var owned struct{ Events []core.CreatedEvent }
 	decodeResponse(t, authRequest(t, server, http.MethodGet, events+"?scope=created", nil, session, http.StatusOK), &owned)
-	if len(owned.Events) != 1 || owned.Events[0].ID != created.Event.ID || len(owned.Events[0].Participants) != 2 {
+	if len(owned.Events) != 1 || owned.Events[0].ID != created.Event.ID || owned.Events[0].InvitedCount != 2 || owned.Events[0].RegisteredCount != 0 {
 		t.Fatalf("cancel participation changed the event for other attendees: %+v", owned)
 	}
 	decodeResponse(t, authRequest(t, server, http.MethodDelete, event, nil, session, http.StatusOK), &result)
