@@ -56,6 +56,9 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	}
 	author := createUser("test-author")
 	reviewer := createUser("test-reviewer")
+	if _, err := db.ExecContext(ctx, `UPDATE auth_users SET roles='["psychologist"]' WHERE id=$1`, reviewer); err != nil {
+		t.Fatal(err)
+	}
 	store := New(db)
 
 	wall, err := store.CreateWall(ctx, author, "Сообщение")
@@ -73,13 +76,13 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	assertEntries(author, false, 1, "private", "")
 	assertEntries(reviewer, false, 0, "", "")
 	assertEntries(reviewer, true, 0, "", "")
-	if err := store.SendWall(ctx, wall, reviewer); !errors.Is(err, sql.ErrNoRows) {
+	if err := store.SendWall(ctx, wall, reviewer, reviewer); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("non-owner send: %v", err)
 	}
 	if err := store.AnswerWall(ctx, wall, reviewer, "Ответ"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("private answer: %v", err)
 	}
-	if err := store.SendWall(ctx, wall, author); err != nil {
+	if err := store.SendWall(ctx, wall, author, reviewer); err != nil {
 		t.Fatal(err)
 	}
 	assertEntries(reviewer, true, 1, "sent", "")
@@ -91,7 +94,7 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 		t.Fatalf("duplicate answer: %v", err)
 	}
 	assertEntries(author, false, 1, "answered", "Ответ")
-	assertEntries(reviewer, true, 0, "", "")
+	assertEntries(reviewer, true, 1, "answered", "Ответ")
 
 	videoURL := "https://media.example.org/intro.mp4"
 	id, err := store.Create(ctx, "article", author, "Заголовок", "Первая редакция", &videoURL)

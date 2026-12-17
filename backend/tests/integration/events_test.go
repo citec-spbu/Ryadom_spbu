@@ -10,7 +10,7 @@ import (
 
 func TestEventFrontendContract(t *testing.T) {
 	server := newAuthTestServer(t,
-		testAuthAccount{"staff.one", "Организатор", []string{"consultant"}},
+		testAuthAccount{"staff.one", "Организатор", []string{"consultant", "admin"}},
 		testAuthAccount{"staff.two", "Психолог", []string{"psychologist"}},
 		testAuthAccount{"student.one", "Анна", []string{"student"}},
 		testAuthAccount{"student.two", "Борис", []string{"student"}},
@@ -76,7 +76,7 @@ func TestEventFrontendContract(t *testing.T) {
 	item := created.Event
 	if item.ID == "" || item.Title != "Консультация" || item.Address != "Аудитория 8" ||
 		item.Date != input.Date || item.Time != input.Time || item.CreatedAt.IsZero() ||
-		item.Organizer.Username != "staff.one" || len(item.Participants) != 2 {
+		item.Organizer.Username != "staff.one" || item.InvitedCount != 2 || item.RegisteredCount != 0 {
 		t.Fatalf("created event = %#v", item)
 	}
 	staffList := func(who *http.Cookie) []core.CreatedEvent {
@@ -120,6 +120,25 @@ func TestEventFrontendContract(t *testing.T) {
 	}
 
 	itemPath := endpoint + "/" + item.ID
+	signup := itemPath + "/participation"
+	authRequest(t, server, "POST", signup, nil, outsideStudent, 404).Body.Close()
+	for i := 0; i < 2; i++ {
+		authRequest(t, server, "POST", signup, nil, student, 200).Body.Close()
+	}
+	if string(assignedList(student)[0]["registered"]) != "true" || string(assignedList(otherStudent)[0]["registered"]) != "false" {
+		t.Fatal("incorrect signup")
+	}
+	attendeesURL := itemPath + "/participants"
+	authRequest(t, server, "GET", attendeesURL, nil, student, 403).Body.Close()
+	authRequest(t, server, "GET", attendeesURL, nil, psychologist, 404).Body.Close()
+	var page struct{ Participants []core.EventUser }
+	decodeResponse(t, authRequest(t, server, "GET", attendeesURL, nil, organizer, 200), &page)
+	if len(page.Participants) != 1 || page.Participants[0].Username != "student.one" {
+		t.Fatalf("unexpected signup page: %+v", page)
+	}
+	if staffList(organizer)[0].RegisteredCount != 1 {
+		t.Fatal("creator cannot distinguish responses")
+	}
 	authRequest(t, server, "DELETE", itemPath, nil, psychologist, 404)
 	authRequest(t, server, "DELETE", itemPath, nil, outsideStudent, 404)
 	checkAction := func(who *http.Cookie, want string) {
@@ -133,12 +152,42 @@ func TestEventFrontendContract(t *testing.T) {
 		}
 	}
 	checkAction(student, "unassigned")
-	if len(assignedList(student)) != 0 || len(assignedList(otherStudent)) != 1 {
+	authRequest(t, server, "DELETE", signup, nil, student, 404).Body.Close()
+	if got := assignedList(student); len(got) != 1 || string(got[0]["registered"]) != "false" || len(assignedList(otherStudent)) != 1 {
 		t.Fatal("canceling participation changed the wrong assignments")
+	}
+	authRequest(t, server, "POST", signup, nil, student, 200).Body.Close()
+	authRequest(t, server, "DELETE", signup+"?decline=true", nil, student, 404).Body.Close()
+	authRequest(t, server, "DELETE", signup, nil, student, 200).Body.Close()
+	authRequest(t, server, "DELETE", signup+"?decline=true", nil, student, 200).Body.Close()
+	if len(assignedList(student)) != 0 {
+		t.Fatal("declined invitation is still visible")
 	}
 	checkAction(organizer, "deleted")
 	if len(assignedList(otherStudent)) != 0 || len(staffList(organizer)) != 0 {
 		t.Fatal("the deleted event is still visible")
 	}
 	authRequest(t, server, "POST", endpoint, input, psychologist, 201)
+	input.SendToAll = true
+	input.StudentIDs = nil
+	decodeResponse(t, authRequest(t, server, "POST", endpoint, input, organizer, 201), &created)
+	if created.Event.InvitedCount != 3 || created.Event.RegisteredCount != 0 || len(assignedList(outsideStudent)) != 1 {
+		t.Fatal("missing broadcast invitation")
+	}
+
+	broadcast := endpoint + "/" + created.Event.ID + "/participation"
+	authRequest(t, server, "PATCH", "/api/v1/users", map[string]any{"username": "new.student", "roles": []string{"student"}}, organizer, 200).Body.Close()
+	lateStudent := signIn("new.student")
+	if len(assignedList(lateStudent)) != 0 {
+		t.Fatal("broadcast reached a student added later")
+	}
+	authRequest(t, server, "POST", broadcast, nil, lateStudent, 404).Body.Close()
+	authRequest(t, server, "POST", broadcast, nil, outsideStudent, 200).Body.Close()
+	authRequest(t, server, "DELETE", broadcast, nil, outsideStudent, 200).Body.Close()
+	authRequest(t, server, "POST", broadcast, nil, outsideStudent, 200).Body.Close()
+	if staffList(organizer)[0].RegisteredCount != 1 {
+		t.Fatal("broadcast re-registration failed")
+	}
+	authRequest(t, server, "DELETE", broadcast+"?decline=true", nil, student, 200).Body.Close()
+	authRequest(t, server, "POST", broadcast, nil, student, 404).Body.Close()
 }

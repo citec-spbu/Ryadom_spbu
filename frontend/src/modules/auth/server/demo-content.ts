@@ -14,9 +14,11 @@ export interface DemoSubmission {
   videoUrl?: string;
   body: string;
   authorId: string;
-  authorName?: string; // Public display name for approved articles; not exposed on wall.
-  status: SubmissionStatus | 'private' | 'sent' | 'answered';
+  psychologistId?: string;
+  psychologist?: string;
   comment?: string;
+  authorName?: string; // Public display name for approved articles; not exposed on wall.
+  status: SubmissionStatus;
   createdAt: string;
 }
 const file = () => path.join(process.cwd(), '.demo-data', 'submissions.json');
@@ -42,35 +44,34 @@ function serialize<T>(action: () => Promise<T>): Promise<T> {
   queue = next.then(() => undefined, () => undefined);
   return next;
 }
-export async function listWall(user: CurrentUser, inbox: boolean) {
-  if (!user.roles.includes(inbox ? 'psychologist' : 'student')) return [];
-  const entries = (await readAll()).filter(item => item.kind === 'wall' && (inbox
-    ? item.status === 'sent' && item.authorId !== user.id
-    : item.authorId === user.id));
-  return entries.map(({ id, body, createdAt, status, comment }) => ({
-    id, body, createdAt,
-    // Legacy moderation states do not grant access to psychologists.
-    status: status === 'sent' || status === 'answered' ? status : 'private',
-    ...(status === 'answered' ? { comment } : {}),
-  }));
+export async function listJournal(user: CurrentUser, inbox: boolean) {
+  return (await readAll())
+    .filter(x => x.kind === 'wall' && (inbox ? x.psychologistId === user.id : x.authorId === user.id))
+    .map(({ id, body, createdAt, psychologistId, psychologist, comment }) =>
+      ({ id, body, createdAt, psychologistId, psychologist, comment }));
 }
 
-export function updateWall(user: CurrentUser, id: string, change: { action: 'send' } | { comment: string }) {
+export function shareEntry(user: CurrentUser, id: string, recipient: CurrentUser | null) {
   return serialize(async () => {
     const all = await readAll();
-    const item = all.find(entry => entry.kind === 'wall' && entry.id === id);
-    if (!item) return null;
-    if ('action' in change) {
-      if (!user.roles.includes('student') || item.authorId !== user.id ||
-          item.status === 'sent' || item.status === 'answered') return null;
-      item.status = 'sent';
-    } else {
-      if (!user.roles.includes('psychologist') || item.authorId === user.id || item.status !== 'sent') return null;
-      item.comment = change.comment;
-      item.status = 'answered';
-    }
+    const entry = all.find(x => x.kind === 'wall' && x.id === id && x.authorId === user.id);
+    if (!user.roles.includes('student') || !entry || entry.comment || entry.psychologistId === recipient?.id) return false;
+    if (recipient && (recipient.id === user.id || !recipient.roles.includes('psychologist'))) return false;
+    entry.psychologistId = recipient?.id;
+    entry.psychologist = recipient?.displayName;
     await persist(all);
-    return { id, status: item.status };
+    return true;
+  });
+}
+
+export function commentEntry(user: CurrentUser, id: string, comment: string) {
+  return serialize(async () => {
+    const all = await readAll();
+    const entry = all.find(x => x.kind === 'wall' && x.id === id && x.psychologistId === user.id);
+    if (!entry || entry.comment) return false;
+    entry.comment = comment;
+    await persist(all);
+    return true;
   });
 }
 
@@ -117,7 +118,7 @@ export function deleteOwnArticle(user: CurrentUser, id: string): Promise<boolean
   });
 }
 
-export async function listForReview(kind: 'article'): Promise<DemoSubmission[]> {
+export async function listForReview(kind: Kind): Promise<DemoSubmission[]> {
   return (await readAll()).filter(x => kind === 'article' && x.kind === kind && x.status === 'pending');
 }
 export function createSubmission(kind: Kind, user: CurrentUser, title: string, body: string, videoUrl?: string): Promise<DemoSubmission> {
@@ -127,7 +128,7 @@ export function createSubmission(kind: Kind, user: CurrentUser, title: string, b
       authorName: kind === 'article' ? surnameFirst(user.displayName) : undefined,
       title: kind === 'article' ? title : undefined, body,
       videoUrl: kind === 'article' ? videoUrl : undefined,
-      status: kind === 'wall' ? 'private' : 'pending', createdAt: new Date().toISOString(),
+      status: 'pending', createdAt: new Date().toISOString(),
     };
     const all = await readAll();
     all.unshift(item);
@@ -135,7 +136,7 @@ export function createSubmission(kind: Kind, user: CurrentUser, title: string, b
     return item;
   });
 }
-export function reviewSubmission(kind: 'article', id: string, status: 'approved' | 'rejected'): Promise<DemoSubmission | null> {
+export function reviewSubmission(kind: Kind, id: string, status: 'approved' | 'rejected'): Promise<DemoSubmission | null> {
   return serialize(async () => {
     const all = await readAll();
     const item = all.find(x => x.id === id && kind === 'article' && x.kind === kind && x.status === 'pending');

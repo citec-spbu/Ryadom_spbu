@@ -24,7 +24,7 @@ export function ReviewQueue({ kind }: { kind: Kind }) {
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
   const decide = async ({ id, revision }: Item, decision: 'approved' | 'rejected') => {
     setBusy(id); setError('');
-    const data = revision !== undefined
+    const data = kind === 'article' && revision !== undefined
       ? { status: decision, revision }
       : { status: decision };
     try {
@@ -32,7 +32,7 @@ export function ReviewQueue({ kind }: { kind: Kind }) {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
       });
-      if (response.status === 409) {
+      if (kind === 'article' && response.status === 409) {
         setError('Статья изменилась. Проверьте новую версию перед решением.');
         setStatus('loading');
         await load();
@@ -50,8 +50,10 @@ export function ReviewQueue({ kind }: { kind: Kind }) {
     {status === 'ready' && (items.length ? <div className="staffFeed">{paged.pageItems.map(item => <article key={item.id} className="staffCard">
       {item.title && <h2>{item.title}</h2>}
       <small>На проверке · {new Date(item.createdAt).toLocaleDateString('ru-RU')}</small>
-      <VideoPlayer url={item.videoUrl} title={item.title ?? 'Статья'} />
-      <ArticleContent body={item.body} title={item.title} />
+      <>
+        <VideoPlayer url={item.videoUrl} title={item.title ?? 'Статья'} />
+        <ArticleContent body={item.body} title={item.title} />
+      </>
       <div className="staffActions">
         <button type="button" className="uiButton" disabled={busy !== null} onClick={() => void decide(item, 'approved')}>Одобрить</button>
         <button type="button" className="uiButtonSecondary" disabled={busy !== null} onClick={() => void decide(item, 'rejected')}>Отклонить</button>

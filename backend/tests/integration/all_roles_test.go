@@ -11,7 +11,7 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	roles := []string{"student", "admin", "consultant", "moderator", "reviewer", "psychologist"}
 	server := newAuthTestServer(t,
 		testAuthAccount{"all.roles", "Все роли", roles},
-		testAuthAccount{"mod.only", "Модератор", []string{"moderator"}},
+		testAuthAccount{"second.psy", "Второй психолог", []string{"psychologist"}},
 		testAuthAccount{"author.only", "Консультант", []string{"consultant"}},
 	)
 	login := func(username string) (*http.Cookie, core.User) {
@@ -46,7 +46,7 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	check(http.MethodGet, "/api/v1/users", nil, http.StatusOK)
 	check(http.MethodPatch, "/api/v1/users",
 		map[string]any{"username": "new.student", "roles": []string{"student"}}, http.StatusOK)
-	student, otherStudent := login("new.student")
+	studentSession, otherStudent := login("new.student")
 
 	approval := map[string]string{"status": "approved"}
 	const articles = "/api/v1/psychoeducation/articles"
@@ -64,31 +64,56 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	authRequest(t, server, http.MethodPatch, articles+"/"+unreviewed, approval, consultant, http.StatusForbidden).Body.Close()
 
 	const wall = "/api/v1/wall"
-	wallID := submit(wall, map[string]string{"body": "Личная запись"}, student)
-	entry := wall + "/" + wallID
-	queue := wall + "?view=queue"
-	send := map[string]string{"action": "send"}
-	answer := map[string]string{"comment": "Ответ"}
-	authRequest(t, server, http.MethodGet, wall, nil, nil, http.StatusUnauthorized).Body.Close()
-	moderator, _ := login("mod.only")
-	authRequest(t, server, http.MethodGet, queue, nil, moderator, http.StatusForbidden).Body.Close()
-	check(http.MethodGet, wall+"?view=public", nil, http.StatusBadRequest)
-	check(http.MethodPatch, entry, approval, http.StatusBadRequest)
-	check(http.MethodPatch, entry, send, http.StatusNotFound)
-	check(http.MethodPatch, entry, answer, http.StatusNotFound)
-	authRequest(t, server, http.MethodPatch, entry, send, student, http.StatusOK).Body.Close()
-	authRequest(t, server, http.MethodPatch, entry, answer, student, http.StatusForbidden).Body.Close()
-	var inbox struct{ Items []map[string]any }
-	decodeResponse(t, authRequest(t, server, http.MethodGet, queue, nil, session, http.StatusOK), &inbox)
-	if len(inbox.Items) != 1 || inbox.Items[0]["id"] != wallID || inbox.Items[0]["authorId"] != nil || inbox.Items[0]["authorName"] != nil {
-		t.Fatalf("unexpected inbox: %+v", inbox)
+	wallID := submit(wall, map[string]string{"body": "Личная запись"}, studentSession)
+	path := wall + "/" + wallID
+	check(http.MethodGet, wall+"?view=queue", nil, 400)
+	check(http.MethodPatch, path, approval, 400)
+	authRequest(t, server, "GET", wall, nil, nil, 401).Body.Close()
+	inbox := func(expected int) {
+		var result struct {
+			Items []struct{ ID, AuthorID, Comment string }
+		}
+		decodeResponse(t, authRequest(t, server, "GET", wall+"?view=inbox", nil, session, 200), &result)
+		if len(result.Items) != expected || (expected > 0 && (result.Items[0].AuthorID != "" || result.Items[0].ID != wallID)) {
+			t.Fatalf("inbox: %+v", result)
+		}
 	}
-	check(http.MethodPatch, entry, map[string]string{"comment": " "}, http.StatusBadRequest)
-	check(http.MethodPatch, entry, answer, http.StatusOK)
-	var mine struct{ Items []map[string]any }
-	decodeResponse(t, authRequest(t, server, http.MethodGet, wall, nil, student, http.StatusOK), &mine)
-	if len(mine.Items) != 1 || mine.Items[0]["comment"] != "Ответ" {
-		t.Fatalf("missing private answer: %+v", mine)
+	inbox(0)
+	reply := map[string]string{"comment": "Ответ"}
+	check("PATCH", path, reply, 404)
+	share := map[string]string{"psychologistId": user.ID}
+	check("PATCH", path, share, 404)
+	authRequest(t, server, "PATCH", path, share, studentSession, 200).Body.Close()
+	inbox(1)
+	revoke := map[string]string{"action": "revoke"}
+	check("PATCH", path, revoke, 404)
+	secondSession, second := login("second.psy")
+	sendTo := func(recipient string, code int) {
+		t.Helper()
+		authRequest(t, server, "PATCH", path, map[string]string{"psychologistId": recipient}, studentSession, code).Body.Close()
+	}
+	sendTo(otherStudent.ID, 404)
+	inbox(1)
+	sendTo(second.ID, 200)
+	inbox(0)
+	check("PATCH", path, reply, 404)
+	authRequest(t, server, "PATCH", path, revoke, studentSession, 200).Body.Close()
+	authRequest(t, server, "PATCH", path, reply, secondSession, 404).Body.Close()
+	var private struct {
+		Items []struct{ Body, PsychologistID, Status string }
+	}
+	decodeResponse(t, authRequest(t, server, "GET", wall, nil, studentSession, 200), &private)
+	if len(private.Items) != 1 || private.Items[0].Body != "Личная запись" || private.Items[0].PsychologistID != "" || private.Items[0].Status != "private" {
+		t.Fatalf("withdrawn entry: %+v", private)
+	}
+	sendTo(user.ID, 200)
+	check("PATCH", path, reply, 200)
+	sendTo(second.ID, 404)
+	authRequest(t, server, "PATCH", path, revoke, studentSession, 404).Body.Close()
+	var mine struct{ Items []struct{ Comment string } }
+	decodeResponse(t, authRequest(t, server, "GET", wall, nil, studentSession, 200), &mine)
+	if len(mine.Items) != 1 || mine.Items[0].Comment != "Ответ" {
+		t.Fatal("missing reply")
 	}
 
 	const practices = "/api/v1/practices"
@@ -118,15 +143,15 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	assigned(1)
 	var result struct{ Action string }
 	event := events + "/" + created.Event.ID
+	check("POST", event+"/participation", nil, 200)
 	decodeResponse(t, authRequest(t, server, http.MethodDelete, event+"/participation", nil, session, http.StatusOK), &result)
 	if result.Action != "unassigned" {
 		t.Fatalf("cancel participation returned %q", result.Action)
 	}
-	assigned(0)
+	assigned(1)
 	var owned struct{ Events []core.CreatedEvent }
 	decodeResponse(t, authRequest(t, server, http.MethodGet, events+"?scope=created", nil, session, http.StatusOK), &owned)
-	if len(owned.Events) != 1 || owned.Events[0].ID != created.Event.ID || len(owned.Events[0].Participants) != 1 ||
-		owned.Events[0].Participants[0].ID != otherStudent.ID {
+	if len(owned.Events) != 1 || owned.Events[0].ID != created.Event.ID || owned.Events[0].InvitedCount != 2 || owned.Events[0].RegisteredCount != 0 {
 		t.Fatalf("cancel participation changed the event for other attendees: %+v", owned)
 	}
 	decodeResponse(t, authRequest(t, server, http.MethodDelete, event, nil, session, http.StatusOK), &result)

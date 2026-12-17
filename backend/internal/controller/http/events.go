@@ -35,7 +35,9 @@ func (r *Router) mountEvents(v1 fiber.Router, db *sql.DB) {
 	group := v1.Group("/events", r.authRequest)
 	group.Get("/", controller.list)
 	group.Get("/students", controller.listStudents)
+	group.Get("/:id/participants", controller.attendees)
 	group.Post("/", controller.create)
+	group.Post("/:id/participation", controller.register)
 	group.Delete("/:id/participation", controller.remove(false))
 	group.Delete("/:id", controller.remove(true))
 }
@@ -117,7 +119,7 @@ func (c *eventsController) create(ctx *fiber.Ctx) error {
 		return invalidEventFields(ctx)
 	}
 	studentIDs, valid := parseStudentIDs(input.StudentIDs)
-	if !valid {
+	if (input.SendToAll && len(input.StudentIDs) != 0) || (!input.SendToAll && !valid) {
 		return invalidEventFields(ctx)
 	}
 	if scheduled.Before(time.Now().In(eventLocation).Truncate(time.Minute)) {
@@ -145,7 +147,8 @@ func (c *eventsController) remove(allowEventDeletion bool) fiber.Handler {
 		if err != nil || !strings.EqualFold(parsed.String(), id) {
 			return eventNotFound(ctx)
 		}
-		action, err := c.store.Remove(ctx.UserContext(), parsed.String(), user.ID, allowEventDeletion && canManageEvents(user), user.HasRole("student"))
+		decline := !allowEventDeletion && ctx.Query("decline") == "true"
+		action, err := c.store.Remove(ctx.UserContext(), parsed.String(), user.ID, allowEventDeletion && canManageEvents(user), user.HasRole("student"), decline)
 		if errors.Is(err, sql.ErrNoRows) {
 			return eventNotFound(ctx)
 		}
@@ -217,4 +220,50 @@ func writeEventError(ctx *fiber.Ctx, status int, code, message string) error {
 		apiErrorResponse
 		Error string `json:"error"`
 	}{newErrorResponse(ctx, code, message), code})
+}
+
+func (c *eventsController) register(ctx *fiber.Ctx) error {
+	user, err := c.router.requireRole(ctx, "student")
+	if user == nil || err != nil {
+		return err
+	}
+	id := ctx.Params("id")
+	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
+		return eventNotFound(ctx)
+	}
+	err = c.store.Register(ctx.UserContext(), id, user.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return eventNotFound(ctx)
+	}
+	if err != nil {
+		return c.storageError(ctx, err)
+	}
+	return ctx.JSON(fiber.Map{"registered": true})
+}
+
+func (c *eventsController) attendees(ctx *fiber.Ctx) error {
+	user, err := c.user(ctx)
+	if user == nil || err != nil {
+		return err
+	}
+	if !canManageEvents(user) {
+		return eventForbidden(ctx)
+	}
+	id := ctx.Params("id")
+	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
+		return eventNotFound(ctx)
+	}
+	offset, err := strconv.Atoi(ctx.Query("offset", "0"))
+	if err != nil || offset < 0 {
+		return invalidEventFields(ctx)
+	}
+	participants, err := c.store.Attendees(ctx.UserContext(), id, user.ID, offset)
+	if errors.Is(err, sql.ErrNoRows) {
+		return eventNotFound(ctx)
+	}
+	if err != nil {
+		return c.storageError(ctx, err)
+	}
+	ctx.Set("Cache-Control", "private, no-store")
+	return ctx.JSON(fiber.Map{"participants": participants})
 }

@@ -17,7 +17,7 @@ export function SubmissionForm({ kind, onSubmitted }: { kind: SubmissionType; on
   const valid = body.trim().length >= 1 && body.trim().length <= 5000 && (isWall || (title.trim().length >= 1 && title.trim().length <= 160));
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!valid || (!isWall && !accepted) || busy) { setError(isWall ? 'Проверьте текст записи.' : 'Проверьте текст и отметьте согласие на отправку.'); return; }
+    if (!valid || (!isWall && !accepted) || busy) { setError('Проверьте заполнение формы.'); return; }
     if (!isWall && !hasValidArticleVideos(body)) {
       setError('Проверьте ссылки в блоках видео.');
       return;
@@ -28,7 +28,7 @@ export function SubmissionForm({ kind, onSubmitted }: { kind: SubmissionType; on
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, body }),
       });
-      if (!response.ok) throw new Error(isWall ? 'Не удалось сохранить запись.' : response.status === 403 ? 'Недостаточно прав для отправки.' : 'Не удалось отправить текст.');
+      if (!response.ok) throw new Error(response.status === 403 ? 'Недостаточно прав для отправки.' : 'Не удалось отправить текст.');
       setSent(true);
       onSubmitted?.();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Ошибка отправки.'); }
@@ -36,7 +36,7 @@ export function SubmissionForm({ kind, onSubmitted }: { kind: SubmissionType; on
   };
   return (
     <RoleGate role={isWall ? 'student' : 'consultant'}>
-      {sent ? <div className="staffCard" role="status"><h2>{isWall ? 'Запись сохранена' : 'Отправлено на проверку'}</h2><p>{isWall ? 'Запись видите только вы. Отправить её психологу можно из раздела «Накопилось».' : 'Статья направлена на рецензирование и пока не опубликована.'}</p><Link className="uiButton" href={isWall ? '/wall' : '/psychoeducation'}>Вернуться в раздел</Link></div> :
+      {sent ? <div className="staffCard" role="status"><h2>{isWall ? 'Запись сохранена' : 'Отправлено на проверку'}</h2><p>{isWall ? 'Сейчас запись видна только вам. В дневнике можно отправить её психологу.' : 'Статья направлена на рецензирование и пока не опубликована.'}</p><Link className="uiButton" href={isWall ? '/wall' : '/psychoeducation'}>Вернуться в раздел</Link></div> :
       <form className="staffCard staffForm" onSubmit={event => void submit(event)} noValidate>
         {!isWall && <><label htmlFor="submission-title">Название статьи</label><input id="submission-title" value={title} onChange={event => setTitle(event.target.value)} minLength={1} maxLength={160} required aria-describedby="submission-title-help"/><small id="submission-title-help">От 1 до 160 символов</small></>}
         {isWall ? <>
@@ -47,7 +47,7 @@ export function SubmissionForm({ kind, onSubmitted }: { kind: SubmissionType; on
         {!isWall && <label className="staffCheckbox"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)}/><span>Согласен передать статью на клиническое рецензирование.</span></label>}
         <p className="staffHint">Не указывайте имена, номера телефонов или другие персональные данные.</p>
         {error && <p className="staffError" role="alert">{error}</p>}
-        <button type="submit" className="uiButton" disabled={busy || !valid || (!isWall && !accepted)}>{isWall ? (busy ? 'Сохраняем…' : 'Сохранить для себя') : (busy ? 'Отправляем…' : 'Отправить на рецензирование')}</button>
+        <button type="submit" className="uiButton" disabled={busy || !valid || (!isWall && !accepted)}>{busy ? (isWall ? 'Сохраняем…' : 'Отправляем…') : (isWall ? 'Сохранить в дневнике' : 'Отправить на рецензирование')}</button>
       </form>}
     </RoleGate>
   );
