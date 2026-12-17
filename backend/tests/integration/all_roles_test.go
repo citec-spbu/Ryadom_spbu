@@ -11,6 +11,7 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	roles := []string{"student", "admin", "consultant", "moderator", "reviewer", "psychologist"}
 	server := newAuthTestServer(t,
 		testAuthAccount{"all.roles", "Все роли", roles},
+		testAuthAccount{"mod.only", "Модератор", []string{"moderator"}},
 		testAuthAccount{"author.only", "Консультант", []string{"consultant"}},
 	)
 	login := func(username string) (*http.Cookie, core.User) {
@@ -45,7 +46,7 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	check(http.MethodGet, "/api/v1/users", nil, http.StatusOK)
 	check(http.MethodPatch, "/api/v1/users",
 		map[string]any{"username": "new.student", "roles": []string{"student"}}, http.StatusOK)
-	_, otherStudent := login("new.student")
+	student, otherStudent := login("new.student")
 
 	approval := map[string]string{"status": "approved"}
 	const articles = "/api/v1/psychoeducation/articles"
@@ -63,13 +64,31 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	authRequest(t, server, http.MethodPatch, articles+"/"+unreviewed, approval, consultant, http.StatusForbidden).Body.Close()
 
 	const wall = "/api/v1/wall"
-	wallID := submit(wall, map[string]string{"body": "Запись на стене."}, session)
-	check(http.MethodGet, wall+"?view=queue", nil, http.StatusOK)
-	check(http.MethodPatch, wall+"/"+wallID, approval, http.StatusOK)
-	var published struct{ Items []struct{ ID string } }
-	decodeResponse(t, authRequest(t, server, http.MethodGet, wall, nil, nil, http.StatusOK), &published)
-	if len(published.Items) != 1 || published.Items[0].ID != wallID {
-		t.Fatalf("approved post missing from the public wall: %+v", published)
+	wallID := submit(wall, map[string]string{"body": "Личная запись"}, student)
+	entry := wall + "/" + wallID
+	queue := wall + "?view=queue"
+	send := map[string]string{"action": "send"}
+	answer := map[string]string{"comment": "Ответ"}
+	authRequest(t, server, http.MethodGet, wall, nil, nil, http.StatusUnauthorized).Body.Close()
+	moderator, _ := login("mod.only")
+	authRequest(t, server, http.MethodGet, queue, nil, moderator, http.StatusForbidden).Body.Close()
+	check(http.MethodGet, wall+"?view=public", nil, http.StatusBadRequest)
+	check(http.MethodPatch, entry, approval, http.StatusBadRequest)
+	check(http.MethodPatch, entry, send, http.StatusNotFound)
+	check(http.MethodPatch, entry, answer, http.StatusNotFound)
+	authRequest(t, server, http.MethodPatch, entry, send, student, http.StatusOK).Body.Close()
+	authRequest(t, server, http.MethodPatch, entry, answer, student, http.StatusForbidden).Body.Close()
+	var inbox struct{ Items []map[string]any }
+	decodeResponse(t, authRequest(t, server, http.MethodGet, queue, nil, session, http.StatusOK), &inbox)
+	if len(inbox.Items) != 1 || inbox.Items[0]["id"] != wallID || inbox.Items[0]["authorId"] != nil || inbox.Items[0]["authorName"] != nil {
+		t.Fatalf("unexpected inbox: %+v", inbox)
+	}
+	check(http.MethodPatch, entry, map[string]string{"comment": " "}, http.StatusBadRequest)
+	check(http.MethodPatch, entry, answer, http.StatusOK)
+	var mine struct{ Items []map[string]any }
+	decodeResponse(t, authRequest(t, server, http.MethodGet, wall, nil, student, http.StatusOK), &mine)
+	if len(mine.Items) != 1 || mine.Items[0]["comment"] != "Ответ" {
+		t.Fatalf("missing private answer: %+v", mine)
 	}
 
 	const practices = "/api/v1/practices"

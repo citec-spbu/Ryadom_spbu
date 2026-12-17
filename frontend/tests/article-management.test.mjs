@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   createSubmission, deleteOwnArticle, listApprovedArticles, listForReview,
-  listOwnArticles, reviseOwnArticle, reviewSubmission,
+  listOwnArticles, listWall, reviseOwnArticle, reviewSubmission,
 } from '../src/modules/auth/server/demo-content.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +49,7 @@ test('an author alone can change/delete their articles, and editing withdraws pu
     assert.equal((await listOwnArticles(a)).length, 0);
     assert.equal((await listApprovedArticles()).length, 0);
     assert.equal((await listOwnArticles(b))[0].id, other.id);
-    assert.equal((await listForReview('wall')).length, 1, 'other content unaffected');
+    assert.equal((await listWall({ ...a, roles: ['student'] }, false)).length, 1, 'other content unaffected');
   } finally {
     process.chdir(previous); await rm(directory, { recursive: true, force: true });
   }
@@ -61,8 +61,8 @@ test('author management and meeting deletion routes check server-side ownership 
   const meetingRoute = await read('src/app/api/demo-events/[id]/route.ts');
   const page = await read('src/modules/auth/components/MyArticles.tsx');
   const eventCard = await read('src/modules/events/components/EventCard.tsx');
-  assert.match(index, /view'\) === 'mine'/);
-  assert.match(index, /listOwnArticles\(author\)/);
+  assert.match(index, /view !== 'mine'/);
+  assert.match(index, /listOwnArticles\(user\)/);
   assert.match(route, /reviseOwnArticle\(user, id, title, body,/);
   assert.match(route, /deleteOwnArticle\(user, id\)/);
   assert.match(route, /hasRole\(user, 'consultant'\)/);

@@ -3,10 +3,9 @@ import { RoleLink } from '@/modules/auth/components/RoleLink';
 import { WallFeed } from '@/modules/auth/components/WallFeed';
 export default function WallPage() {
   return <PublicShell activeHref="/wall"><div className="staffPage">
-    <p className="staffKicker">Доска поддержки</p><h1>Накопилось</h1>
-    <p className="staffLead">Анонимное пространство, чтобы быть услышанным. Без комментариев, лайков и публичных профилей.</p>
-    <div className="staffContextAction"><RoleLink role="student" href="/wall/create">Написать в «Накопилось»</RoleLink></div>
+    <p className="staffKicker">Личные записи</p><h1>Накопилось</h1>
+    <p className="staffLead">По умолчанию записи видите только вы. Чтобы получить комментарий, отправьте выбранную запись психологам.</p>
+    <div className="staffContextAction"><RoleLink role="student" href="/wall/create">Новая запись</RoleLink></div>
     <WallFeed />
-    <div className="staffHint">Публикации проходят модерацию. Не указывайте персональные данные.</div>
   </div></PublicShell>;
 }

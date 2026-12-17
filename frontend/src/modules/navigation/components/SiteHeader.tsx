@@ -18,7 +18,7 @@ const publicLinks: readonly Item[] = [
   { href: '/events', label: 'События' },
 ];
 const restrictedLinks: readonly RestrictedItem[] = [
-  { href: '/moderation', label: 'Модерация', role: 'moderator' },
+  { href: '/moderation', label: 'Записи студентов', role: 'psychologist' },
   { href: '/reviews', label: 'Рецензирование', role: 'reviewer' },
   { href: '/admin/roles', label: 'Управление ролями', role: 'admin' },
 ];

@@ -39,9 +39,9 @@ func (r *Router) mountSubmissions(v1 fiber.Router, db *sql.DB) {
 	wall := &submissionsController{router: r, store: store, kind: "wall"}
 	articles := &submissionsController{router: r, store: store, kind: "article"}
 
-	v1.Get("/wall", r.authRequest, wall.list)
+	v1.Get("/wall", r.authRequest, wall.listWall)
 	v1.Post("/wall", r.authRequest, wall.create)
-	v1.Patch("/wall/:id", r.authRequest, wall.update)
+	v1.Patch("/wall/:id", r.authRequest, wall.updateWall)
 	v1.Get("/psychoeducation/articles", r.authRequest, articles.list)
 	v1.Post("/psychoeducation/articles", r.authRequest, articles.create)
 	v1.Patch("/psychoeducation/articles/:id", r.authRequest, articles.update)
@@ -53,20 +53,16 @@ func (c *submissionsController) list(ctx *fiber.Ctx) error {
 	view := ctx.Query("view")
 	if view == "" {
 		view = "queue"
-		if kind == "wall" {
-			view = "public"
-		}
 	}
 
 	var userID string
-	switch {
-	case kind == "wall" && view == "public":
-	case view == "queue":
-		user, err := c.router.requireRole(ctx, reviewRole(kind))
+	switch view {
+	case "queue":
+		user, err := c.router.requireRole(ctx, "reviewer")
 		if user == nil || err != nil {
 			return err
 		}
-	case kind == "article" && view == "mine":
+	case "mine":
 		user, err := c.router.requireRole(ctx, "consultant")
 		if user == nil || err != nil {
 			return err
@@ -83,10 +79,8 @@ func (c *submissionsController) list(ctx *fiber.Ctx) error {
 	result := make([]submissionResponse, 0, len(items))
 	for _, item := range items {
 		response := submissionResponse{ID: item.ID, Body: item.Body, CreatedAt: item.CreatedAt}
-		if view != "public" {
-			response.Kind = item.Kind
-			response.Status = item.Status
-		}
+		response.Kind = item.Kind
+		response.Status = item.Status
 		if kind == "article" {
 			response.Title = item.Title
 			response.VideoURL = item.VideoURL
@@ -119,6 +113,14 @@ func (c *submissionsController) create(ctx *fiber.Ctx) error {
 	title, body, valid := submissionContent(kind, input)
 	if !valid {
 		return invalidSubmissionContent(ctx)
+	}
+
+	if kind == "wall" {
+		id, err := c.store.CreateWall(ctx.UserContext(), user.ID, body)
+		if err != nil {
+			return c.router.writeServiceError(ctx, err)
+		}
+		return ctx.Status(fiber.StatusCreated).JSON(fiber.Map{"id": id, "status": "private"})
 	}
 
 	var videoURL *string
@@ -174,7 +176,7 @@ func (c *submissionsController) update(ctx *fiber.Ctx) error {
 		return c.changeResponse(ctx, id, "pending", err)
 	}
 
-	if !user.HasRole(reviewRole(kind)) {
+	if !user.HasRole("reviewer") {
 		return submissionForbidden(ctx)
 	}
 	status, _ := input["status"].(string)
@@ -229,13 +231,6 @@ func (c *submissionsController) remove(ctx *fiber.Ctx) error {
 func validSubmissionID(id string) bool {
 	parsed, err := uuid.Parse(id)
 	return err == nil && parsed.String() == id
-}
-
-func reviewRole(kind string) string {
-	if kind == "wall" {
-		return "moderator"
-	}
-	return "reviewer"
 }
 
 func readSubmissionInput(ctx *fiber.Ctx) (map[string]any, error) {
