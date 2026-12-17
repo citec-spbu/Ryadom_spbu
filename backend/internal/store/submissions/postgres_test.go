@@ -62,16 +62,15 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := store.List(ctx, "wall", "public", "")
-	if err != nil || len(public) != 0 {
-		t.Fatalf("pending wall entry publicly visible: %+v (%v)", public, err)
+	if _, err := store.List(ctx, "wall", "public", ""); err == nil {
+		t.Fatal("public wall still enabled")
 	}
-	if err := store.Review(ctx, "wall", wall, reviewer, "approved", 0); err != nil {
-		t.Fatal(err)
+	if err := store.Review(ctx, "wall", wall, reviewer, "approved", 0); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("review: %v", err)
 	}
-	public, err = store.List(ctx, "wall", "public", "")
-	if err != nil || len(public) != 1 || public[0].ID != wall {
-		t.Fatalf("approved wall entry missing: %+v (%v)", public, err)
+	own, err := store.List(ctx, "wall", "mine", author)
+	if err != nil || len(own) != 1 || own[0].ID != wall {
+		t.Fatal("missing private entry", err)
 	}
 
 	videoURL := "https://media.example.org/intro.mp4"

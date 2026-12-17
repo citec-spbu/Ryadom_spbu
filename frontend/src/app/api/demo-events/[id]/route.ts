@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendAuthEnabled, backendAuthError, forwardBackendAuth } from '@/modules/auth/server/backend-auth';
 import { getDemoUser } from '@/modules/auth/server/demo-auth';
-import { removeMeetingForUser } from '@/modules/events/server/demo-events';
+import { registerForMeeting, removeMeetingForUser } from '@/modules/events/server/demo-events';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,5 +24,20 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     return NextResponse.json({ action: result }, { headers });
   } catch {
     return NextResponse.json({ error: 'storage_unavailable' }, { status: 503, headers });
+  }
+}
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return backendAuthError(404, 'not_found');
+  if (backendAuthEnabled()) return forwardBackendAuth(request, `/api/v1/events/${id}/participation`);
+  const user = await getDemoUser();
+  if (!user) return backendAuthError(401, 'unauthenticated');
+  if (!user.roles.includes('student')) return backendAuthError(403, 'forbidden');
+  try {
+    if (!await registerForMeeting(user, id)) return backendAuthError(404, 'not_found');
+    return NextResponse.json({ registered: true }, { headers });
+  } catch {
+    return backendAuthError(503, 'storage_unavailable');
   }
 }

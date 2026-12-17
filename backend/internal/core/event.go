@@ -18,9 +18,19 @@ type Event struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+type AssignedEvent struct {
+	Event
+	Registered bool `json:"registered"`
+}
+
+type Invitation struct {
+	EventUser
+	Registered bool `json:"registered"`
+}
+
 type CreatedEvent struct {
 	Event
-	Participants []EventUser `json:"participants"`
+	Participants []Invitation `json:"participants"`
 }
 
 type CreateEventInput struct {
@@ -28,5 +38,6 @@ type CreateEventInput struct {
 	Date       string   `json:"date"`
 	Time       string   `json:"time"`
 	Address    string   `json:"address"`
+	SendToAll  bool     `json:"sendToAll"`
 	StudentIDs []string `json:"studentIds"`
 }

@@ -29,3 +29,6 @@ var ContentVideoUp string
 
 //go:embed 000008_practice_videos.up.sql
 var PracticeVideosUp string
+
+//go:embed 000009_journal_events.up.sql
+var JournalEventsUp string

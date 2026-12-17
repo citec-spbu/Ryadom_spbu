@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendAuthEnabled, backendAuthError, backendContentPath, forwardBackendAuth } from '@/modules/auth/server/backend-auth';
-import { demoEnabled, getDemoUser } from '@/modules/auth/server/demo-auth';
-import { deleteOwnArticle, reviseOwnArticle, reviewSubmission, type Kind } from '@/modules/auth/server/demo-content';
+import { demoEnabled, getDemoUser, listDemoUsers } from '@/modules/auth/server/demo-auth';
+import { deleteOwnArticle, reviseOwnArticle, reviewSubmission, commentEntry, shareEntry } from '@/modules/auth/server/demo-content';
 import { hasValidArticleVideos } from '@/modules/education/lib/article-video';
 import { isOptionalVideoUrl } from '@/modules/video/source';
 import { hasRole } from '@/modules/auth/model/types';
@@ -19,6 +19,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ki
   if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   let payload: unknown;
   try { payload = await req.json(); } catch { return NextResponse.json({ error: 'invalid_json' }, { status: 400 }); }
+  if (kind === 'wall') {
+    if (!payload || typeof payload !== 'object' || Object.keys(payload).length !== 1) return backendAuthError(400, 'invalid_request');
+    if ('psychologistId' in payload && typeof payload.psychologistId === 'string') {
+      if (!hasRole(user, 'student')) return backendAuthError(403, 'forbidden');
+      const recipient = (await listDemoUsers()).find(u => u.id === payload.psychologistId);
+      if (!recipient || !await shareEntry(user, id, recipient)) return backendAuthError(404, 'not_found');
+      return NextResponse.json({ id, status: 'shared' });
+    }
+    if ('comment' in payload && typeof payload.comment === 'string') {
+      if (!hasRole(user, 'psychologist')) return backendAuthError(403, 'forbidden');
+      const comment = payload.comment.trim();
+      if (!comment || comment.length > 5000) return backendAuthError(400, 'invalid_content');
+      if (!await commentEntry(user, id, comment)) return backendAuthError(404, 'not_found');
+      return NextResponse.json({ id, status: 'answered' });
+    }
+    return backendAuthError(400, 'invalid_request');
+  }
   if (kind === 'article' && payload && typeof payload === 'object' && !Array.isArray(payload) &&
       ('title' in payload || 'body' in payload || 'videoUrl' in payload)) {
     if (!hasRole(user, 'consultant')) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
@@ -35,11 +52,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ki
     if (!updated) return NextResponse.json({ error: 'not_found' }, { status: 404 });
     return NextResponse.json({ id: updated.id, status: updated.status }, { headers: { 'Cache-Control': 'no-store' } });
   }
-  if (!hasRole(user, kind === 'wall' ? 'moderator' : 'reviewer'))
+  if (!hasRole(user, 'reviewer'))
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   const status = (payload as { status?: unknown } | null)?.status;
   if (status !== 'approved' && status !== 'rejected') return NextResponse.json({ error: 'invalid_status' }, { status: 400 });
-  const updated = await reviewSubmission(kind as Kind, id, status);
+  const updated = await reviewSubmission(kind, id, status);
   if (!updated) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   return NextResponse.json({ id: updated.id, status: updated.status }, { headers: { 'Cache-Control': 'no-store' } });
 }

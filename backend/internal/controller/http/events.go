@@ -36,6 +36,7 @@ func (r *Router) mountEvents(v1 fiber.Router, db *sql.DB) {
 	group.Get("/", controller.list)
 	group.Get("/students", controller.listStudents)
 	group.Post("/", controller.create)
+	group.Post("/:id/participation", controller.register)
 	group.Delete("/:id/participation", controller.remove(false))
 	group.Delete("/:id", controller.remove(true))
 }
@@ -117,7 +118,7 @@ func (c *eventsController) create(ctx *fiber.Ctx) error {
 		return invalidEventFields(ctx)
 	}
 	studentIDs, valid := parseStudentIDs(input.StudentIDs)
-	if !valid {
+	if (input.SendToAll && len(input.StudentIDs) != 0) || (!input.SendToAll && !valid) {
 		return invalidEventFields(ctx)
 	}
 	if scheduled.Before(time.Now().In(eventLocation).Truncate(time.Minute)) {
@@ -217,4 +218,23 @@ func writeEventError(ctx *fiber.Ctx, status int, code, message string) error {
 		apiErrorResponse
 		Error string `json:"error"`
 	}{newErrorResponse(ctx, code, message), code})
+}
+
+func (c *eventsController) register(ctx *fiber.Ctx) error {
+	user, err := c.router.requireRole(ctx, "student")
+	if user == nil || err != nil {
+		return err
+	}
+	id := ctx.Params("id")
+	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
+		return eventNotFound(ctx)
+	}
+	err = c.store.Register(ctx.UserContext(), id, user.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return eventNotFound(ctx)
+	}
+	if err != nil {
+		return c.storageError(ctx, err)
+	}
+	return ctx.JSON(fiber.Map{"registered": true})
 }

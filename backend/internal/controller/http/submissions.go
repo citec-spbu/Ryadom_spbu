@@ -22,16 +22,19 @@ type submissionsController struct {
 }
 
 type submissionResponse struct {
-	ID         string    `json:"id"`
-	Kind       string    `json:"kind,omitempty"`
-	AuthorID   string    `json:"authorId,omitempty"`
-	AuthorName string    `json:"authorName,omitempty"`
-	Title      string    `json:"title,omitempty"`
-	VideoURL   *string   `json:"videoUrl,omitempty"`
-	Body       string    `json:"body"`
-	Status     string    `json:"status,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
-	Revision   int       `json:"revision,omitempty"`
+	ID             string    `json:"id"`
+	Kind           string    `json:"kind,omitempty"`
+	AuthorID       string    `json:"authorId,omitempty"`
+	AuthorName     string    `json:"authorName,omitempty"`
+	Title          string    `json:"title,omitempty"`
+	VideoURL       *string   `json:"videoUrl,omitempty"`
+	Body           string    `json:"body"`
+	Status         string    `json:"status,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+	Revision       int       `json:"revision,omitempty"`
+	PsychologistID string    `json:"psychologistId,omitempty"`
+	Psychologist   string    `json:"psychologist,omitempty"`
+	Comment        string    `json:"comment,omitempty"`
 }
 
 func (r *Router) mountSubmissions(v1 fiber.Router, db *sql.DB) {
@@ -54,15 +57,32 @@ func (c *submissionsController) list(ctx *fiber.Ctx) error {
 	if view == "" {
 		view = "queue"
 		if kind == "wall" {
-			view = "public"
+			view = "mine"
 		}
 	}
 
 	var userID string
 	switch {
-	case kind == "wall" && view == "public":
-	case view == "queue":
-		user, err := c.router.requireRole(ctx, reviewRole(kind))
+	case kind == "wall" && (view == "mine" || view == "inbox" || view == "psychologists"):
+		role := "student"
+		if view == "inbox" {
+			role = "psychologist"
+		}
+		user, err := c.router.requireRole(ctx, role)
+		if user == nil || err != nil {
+			return err
+		}
+		userID = user.ID
+		ctx.Set("Cache-Control", "private, no-store")
+		if view == "psychologists" {
+			items, err := c.store.Psychologists(ctx.UserContext(), userID)
+			if err != nil {
+				return c.router.writeServiceError(ctx, err)
+			}
+			return ctx.JSON(fiber.Map{"items": items})
+		}
+	case kind == "article" && view == "queue":
+		user, err := c.router.requireRole(ctx, "reviewer")
 		if user == nil || err != nil {
 			return err
 		}
@@ -83,11 +103,13 @@ func (c *submissionsController) list(ctx *fiber.Ctx) error {
 	result := make([]submissionResponse, 0, len(items))
 	for _, item := range items {
 		response := submissionResponse{ID: item.ID, Body: item.Body, CreatedAt: item.CreatedAt}
-		if view != "public" {
+		if kind == "wall" {
+			response.PsychologistID = item.PsychologistID
+			response.Psychologist = item.Psychologist
+			response.Comment = item.Comment
+		} else {
 			response.Kind = item.Kind
 			response.Status = item.Status
-		}
-		if kind == "article" {
 			response.Title = item.Title
 			response.VideoURL = item.VideoURL
 			response.AuthorID = item.AuthorID
@@ -133,6 +155,9 @@ func (c *submissionsController) create(ctx *fiber.Ctx) error {
 	if err != nil {
 		return c.router.writeServiceError(ctx, err)
 	}
+	if kind == "wall" {
+		return ctx.Status(fiber.StatusCreated).JSON(fiber.Map{"id": id})
+	}
 	return ctx.Status(fiber.StatusCreated).JSON(fiber.Map{"id": id, "status": "pending"})
 }
 
@@ -149,6 +174,28 @@ func (c *submissionsController) update(ctx *fiber.Ctx) error {
 	input, err := readSubmissionInput(ctx)
 	if input == nil {
 		return err
+	}
+	if kind == "wall" {
+		recipient, _ := input["psychologistId"].(string)
+		comment, _ := input["comment"].(string)
+		comment = strings.TrimSpace(comment)
+		if len(input) != 1 {
+			return invalidSubmissionContent(ctx)
+		}
+		switch {
+		case recipient != "":
+			if !user.HasRole("student") {
+				return submissionForbidden(ctx)
+			}
+			return c.changeResponse(ctx, id, "shared", c.store.Share(ctx.UserContext(), id, user.ID, recipient))
+		case comment != "" && utf8.RuneCountInString(comment) <= 5000 && !strings.ContainsRune(comment, 0):
+			if !user.HasRole("psychologist") {
+				return submissionForbidden(ctx)
+			}
+			return c.changeResponse(ctx, id, "answered", c.store.Comment(ctx.UserContext(), id, user.ID, comment))
+		default:
+			return invalidSubmissionContent(ctx)
+		}
 	}
 	_, editsTitle := input["title"]
 	_, editsBody := input["body"]
@@ -174,7 +221,7 @@ func (c *submissionsController) update(ctx *fiber.Ctx) error {
 		return c.changeResponse(ctx, id, "pending", err)
 	}
 
-	if !user.HasRole(reviewRole(kind)) {
+	if !user.HasRole("reviewer") {
 		return submissionForbidden(ctx)
 	}
 	status, _ := input["status"].(string)
@@ -229,13 +276,6 @@ func (c *submissionsController) remove(ctx *fiber.Ctx) error {
 func validSubmissionID(id string) bool {
 	parsed, err := uuid.Parse(id)
 	return err == nil && parsed.String() == id
-}
-
-func reviewRole(kind string) string {
-	if kind == "wall" {
-		return "moderator"
-	}
-	return "reviewer"
 }
 
 func readSubmissionInput(ctx *fiber.Ctx) (map[string]any, error) {

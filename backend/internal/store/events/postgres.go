@@ -35,7 +35,7 @@ const (
 	participantFields = `
 		COALESCE((
 			SELECT jsonb_agg(jsonb_build_object(
-				'id', u.id::text, 'username', u.username, 'displayName', u.display_name
+				'id', u.id::text, 'username', u.username, 'displayName', u.display_name, 'registered', p.registered
 			) ORDER BY u.id)
 			FROM event_participants p JOIN auth_users u ON u.id = p.student_id
 			WHERE p.event_id = e.id
@@ -64,18 +64,18 @@ func (s *Store) ListCreated(ctx context.Context, userID string) ([]core.CreatedE
 	return items, rows.Err()
 }
 
-func (s *Store) ListAssigned(ctx context.Context, userID string) ([]core.Event, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+eventFields+eventSource+
+func (s *Store) ListAssigned(ctx context.Context, userID string) ([]core.AssignedEvent, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+eventFields+", p.registered"+eventSource+
 		" JOIN event_participants p ON p.event_id = e.id WHERE p.student_id = $1"+eventOrder, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	items := []core.Event{}
+	items := []core.AssignedEvent{}
 	for rows.Next() {
-		var item core.Event
-		if err := rows.Scan(eventDestinations(&item)...); err != nil {
+		var item core.AssignedEvent
+		if err := rows.Scan(append(eventDestinations(&item.Event), &item.Registered)...); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -117,19 +117,6 @@ func (s *Store) Create(ctx context.Context, creatorID string, input core.CreateE
 	}
 	defer tx.Rollback()
 
-	// Keep selected roles stable until the event and all assignments are saved.
-	var validStudents int
-	if err := tx.QueryRowContext(ctx, `
-		SELECT count(*) FROM (
-			SELECT id FROM auth_users WHERE id = ANY($1::bigint[]) AND roles ? 'student' ORDER BY id FOR SHARE
-		) selected
-	`, studentIDs).Scan(&validStudents); err != nil {
-		return core.CreatedEvent{}, err
-	}
-	if validStudents != len(studentIDs) {
-		return core.CreatedEvent{}, ErrInvalidStudents
-	}
-
 	var id string
 	if err := tx.QueryRowContext(ctx, `
 		INSERT INTO events (creator_id, title, scheduled_date, scheduled_time, address)
@@ -137,11 +124,20 @@ func (s *Store) Create(ctx context.Context, creatorID string, input core.CreateE
 	`, creatorID, input.Title, input.Date, input.Time, input.Address).Scan(&id); err != nil {
 		return core.CreatedEvent{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO event_participants (event_id, student_id)
-		SELECT $1, unnest($2::bigint[])
-	`, id, studentIDs); err != nil {
+	result, err := tx.ExecContext(ctx, `
+        INSERT INTO event_participants (event_id, student_id)
+        SELECT $1,id FROM auth_users WHERE roles ? 'student'
+        AND ($3::boolean OR id = ANY($2::bigint[])) ORDER BY id FOR SHARE
+    `, id, studentIDs, input.SendToAll)
+	if err != nil {
 		return core.CreatedEvent{}, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return core.CreatedEvent{}, err
+	}
+	if count == 0 || (!input.SendToAll && count != int64(len(studentIDs))) {
+		return core.CreatedEvent{}, ErrInvalidStudents
 	}
 
 	item, err := scanCreated(tx.QueryRowContext(ctx, "SELECT "+eventFields+", "+participantFields+eventSource+
@@ -208,4 +204,12 @@ func eventDestinations(item *core.Event) []any {
 		&item.ID, &item.Title, &item.Date, &item.Time, &item.Address, &item.CreatedAt,
 		&item.Organizer.ID, &item.Organizer.Username, &item.Organizer.DisplayName,
 	}
+}
+
+func (s *Store) Register(ctx context.Context, id, student string) error {
+	return s.db.QueryRowContext(ctx, `
+ UPDATE event_participants p SET registered=TRUE FROM events e
+ WHERE p.event_id=e.id AND e.id=$1 AND p.student_id=$2
+ AND e.scheduled_date + e.scheduled_time > (NOW() AT TIME ZONE 'Europe/Moscow')
+ RETURNING p.event_id`, id, student).Scan(&id)
 }

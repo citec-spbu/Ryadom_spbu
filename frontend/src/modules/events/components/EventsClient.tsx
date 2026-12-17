@@ -15,6 +15,7 @@ function StaffEvents({ userId }: { userId: string }) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [q, setQ] = useState('');
   const [studentQuery, setStudentQuery] = useState('');
+  const [sendToAll, setSendToAll] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('');
@@ -55,12 +56,12 @@ function StaffEvents({ userId }: { userId: string }) {
   const pagedStudents = usePaginatedItems(foundStudents, PAGE_SIZES.students, studentQuery);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!selected.length) { setNotice('Выберите хотя бы одного студента.'); return; }
+    if (!sendToAll && !selected.length) { setNotice('Выберите хотя бы одного студента.'); return; }
     setBusy(true); setNotice('');
     try {
       const response = await fetch('/api/demo-events', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, date, time, address, studentIds: selected }),
+        body: JSON.stringify({ title, date, time, address, sendToAll, studentIds: sendToAll ? [] : selected }),
       });
       if (!response.ok) {
         const body: { error?: string } = await response.json().catch(() => ({}));
@@ -70,7 +71,7 @@ function StaffEvents({ userId }: { userId: string }) {
       }
       const result: { event: StaffMeeting } = await response.json();
       setMeetings(current => sortMeetings([...current, result.event]));
-      setTitle(''); setDate(''); setTime(''); setAddress(''); setSelected([]); setStudentQuery('');
+      setTitle(''); setDate(''); setTime(''); setAddress(''); setSelected([]); setSendToAll(false); setStudentQuery('');
       setShowForm(false);
       setNotice('Встреча создана. Студенты увидят её в своих напоминаниях.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Не удалось создать встречу.'); }
@@ -107,7 +108,12 @@ function StaffEvents({ userId }: { userId: string }) {
       <label htmlFor="meeting-address">Адрес встречи</label>
       <input required minLength={1} maxLength={300} id="meeting-address" value={address} onChange={e => setAddress(e.target.value)} placeholder="Адрес, аудитория или ссылка на онлайн-встречу" />
       <fieldset className="meetingStudents">
-        <legend>Участники — студенты ({selected.length} выбрано)</legend>
+        <legend>Приглашения ({sendToAll ? students.length : selected.length} выбрано)</legend>
+        <button type="button" className="uiButtonSecondary" disabled={busy || !students.length}
+          aria-pressed={sendToAll} onClick={() => setSendToAll(v => !v)}>
+          {sendToAll ? 'Выбрать вручную' : 'Отправить всем'}
+        </button>
+        {sendToAll ? <p role="status">Приглашение получат все студенты после создания события.</p> : <>
         <label htmlFor="student-search">Поиск по ФИ или логину</label>
         <input id="student-search" type="search" value={studentQuery} onChange={e => setStudentQuery(e.target.value)} placeholder="Имя, фамилия или student.demo" autoComplete="off" />
         {state === 'loading' && <p role="status">Загружаем список студентов…</p>}
@@ -122,9 +128,10 @@ function StaffEvents({ userId }: { userId: string }) {
           </label>)}
         </div>}
         {state === 'ready' && <Pagination {...pagedStudents} onPageChange={pagedStudents.setPage} label="выбор студентов" />}
+        </>}
       </fieldset>
-      <button className="uiButton meetingSave" type="submit" disabled={busy || state !== 'ready' || !selected.length}>
-        {busy ? 'Сохраняем…' : 'Назначить встречу'}
+      <button className="uiButton meetingSave" type="submit" disabled={busy || state !== 'ready' || (!sendToAll && !selected.length)}>
+        {busy ? 'Сохраняем…' : sendToAll ? 'Создать и отправить всем' : 'Отправить приглашения'}
       </button>
     </form>}
     <label className="meetingSearchLabel" htmlFor="events-search">Поиск по событиям</label>
@@ -157,6 +164,18 @@ function StudentEvents({ userId }: { userId: string }) {
   }, [userId]);
   const visible = useMemo(() => searchMeetings(events, q), [events, q]);
   const paged = usePaginatedItems(visible, PAGE_SIZES.staff, q);
+  const register = async (id: string) => {
+    setRemovingId(id); setNotice('');
+    try {
+      const response = await fetch(`/api/demo-events/${encodeURIComponent(id)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      if (!response.ok) throw new Error();
+      setEvents(current => current.map(e => e.id === id ? { ...e, registered: true } : e));
+      setNotice('Вы записаны на встречу.');
+    } catch { setNotice('Не удалось записаться. Проверьте, что встреча ещё доступна.'); }
+    finally { setRemovingId(null); }
+  };
   const remove = async (id: string) => {
     setRemovingId(id); setNotice('');
     try {
@@ -168,7 +187,7 @@ function StudentEvents({ userId }: { userId: string }) {
     finally { setRemovingId(null); }
   };
   return <div className="meetingLayout">
-    <h2>Мои встречи</h2><p className="staffHint">Здесь только напоминания о встречах, на которые вас записал специалист. Время московское.</p>
+    <h2>Мои встречи</h2><p className="staffHint">Выберите встречу и нажмите «Записаться». Организатор увидит ваше имя и логин. Время московское.</p>
     {notice && <p role="status" className="meetingNotice">{notice}</p>}
     <label className="meetingSearchLabel" htmlFor="assigned-events-search">Поиск по названию, дате, времени и адресу</label>
     <input className="meetingSearch" id="assigned-events-search" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Найти встречу" />
@@ -176,8 +195,8 @@ function StudentEvents({ userId }: { userId: string }) {
     {status === 'error' && <p role="alert">Не удалось загрузить встречи.</p>}
     {status === 'ready' && <>
       <p className="meetingCount">Найдено: {visible.length}. По дате и времени — хронологически.</p>
-      {visible.length === 0 ? <p className="staffNotice">{q ? 'Ничего не найдено.' : 'Вам пока не назначены встречи.'}</p>
-        : <div className="meetingList">{paged.pageItems.map(event => <EventCard key={event.id} event={event} onRemove={id => void remove(id)} removeBusy={removingId !== null} removeLabel="Отменить участие" />)}</div>}
+      {visible.length === 0 ? <p className="staffNotice">{q ? 'Ничего не найдено.' : 'У вас пока нет приглашений.'}</p>
+        : <div className="meetingList">{paged.pageItems.map(event => <EventCard key={event.id} event={event} onRegister={register} onRemove={id => void remove(id)} removeBusy={removingId !== null} removeLabel={event.registered ? 'Отменить участие' : 'Отклонить приглашение'} />)}</div>}
       <Pagination {...paged} onPageChange={paged.setPage} label="назначенные встречи" />
     </>}
   </div>;

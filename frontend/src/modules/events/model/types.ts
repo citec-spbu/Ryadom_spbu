@@ -14,9 +14,9 @@ export type MeetingBase = Readonly<{
 }>;
 
 /** Only a creator can receive the participant list. */
-export type StaffMeeting = MeetingBase & Readonly<{ participants: EventUser[] }>;
+export type StaffMeeting = MeetingBase & Readonly<{ participants: (EventUser & { registered: boolean })[] }>;
 /** Student responses intentionally omit other participants. */
-export type StudentMeeting = MeetingBase;
+export type StudentMeeting = MeetingBase & Readonly<{ registered: boolean }>;
 export type MeetingView = StudentMeeting | StaffMeeting;
 
 export type CreateMeetingInput = Readonly<{

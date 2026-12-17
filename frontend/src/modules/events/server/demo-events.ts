@@ -11,6 +11,7 @@ import {
 type StoredMeeting = CreateMeetingInput & Readonly<{
   id: string;
   creatorId: string;
+  registeredIds?: string[];
   createdAt: string;
 }>;
 const storagePath = () => path.join(process.cwd(), '.demo-data', 'events.json');
@@ -50,7 +51,8 @@ export async function listCreatedMeetings(user: CurrentUser): Promise<StaffMeeti
     id: meeting.id, title: meeting.title, date: meeting.date, time: meeting.time,
     address: meeting.address, createdAt: meeting.createdAt,
     organizer: publicUser(user),
-    participants: meeting.studentIds.map(id => byId.get(id)).filter((a): a is CurrentUser => Boolean(a)).map(publicUser),
+    participants: meeting.studentIds.map(id => byId.get(id)).filter((a): a is CurrentUser => Boolean(a))
+      .map(a => ({ ...publicUser(a), registered: meeting.registeredIds?.includes(a.id) ?? false })),
   })));
 }
 
@@ -64,6 +66,7 @@ export async function listAssignedMeetings(user: CurrentUser): Promise<StudentMe
     return {
       id: meeting.id, title: meeting.title, date: meeting.date, time: meeting.time,
       address: meeting.address, createdAt: meeting.createdAt,
+      registered: meeting.registeredIds?.includes(user.id) ?? false,
       organizer: organizer ? publicUser(organizer) : { id: meeting.creatorId, displayName: 'Специалист', username: '' },
     };
   }));
@@ -92,8 +95,9 @@ export async function createMeeting(user: CurrentUser, data: unknown): Promise<S
   const date = raw.date;
   const time = raw.time;
   const ids = raw.studentIds;
+  if (raw.sendToAll !== undefined && typeof raw.sendToAll !== 'boolean') throw new MeetingInputError('invalid_fields');
   if (!title || title.length > 160 || !address || address.length > 300 ||
-      !isCalendarDate(date) || !isClockTime(time) || ids.length === 0 || ids.length > 100 ||
+      !isCalendarDate(date) || !isClockTime(time) || (raw.sendToAll ? ids.length !== 0 : ids.length === 0 || ids.length > 100) ||
       ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) {
     throw new MeetingInputError('invalid_fields');
   }
@@ -104,18 +108,34 @@ export async function createMeeting(user: CurrentUser, data: unknown): Promise<S
     // Re-check active student roles inside the write lock: role changes may invalidate selection.
     const accounts = await listDemoUsers();
     const validStudentIds = new Set(accounts.filter(u => hasRole(u, 'student')).map(u => u.id));
-    if (!ids.every(id => validStudentIds.has(id as string))) throw new MeetingInputError('invalid_students');
+    if (!validStudentIds.size || !ids.every(id => validStudentIds.has(id as string))) throw new MeetingInputError('invalid_students');
     const meeting: StoredMeeting = {
       id: randomUUID(), creatorId: user.id, createdAt: new Date().toISOString(),
-      title, date, time, address, studentIds: ids as string[],
+      title, date, time, address, studentIds: raw.sendToAll ? [...validStudentIds] : ids as string[],
     };
     const existing = await readAll();
     await persist([...existing, meeting]);
-    const participants = accounts.filter(u => meeting.studentIds.includes(u.id)).map(publicUser);
+    const participants = accounts.filter(u => raw.sendToAll ? validStudentIds.has(u.id) : ids.includes(u.id))
+      .map(u => ({ ...publicUser(u), registered: false }));
     return {
       id: meeting.id, title, date, time, address, createdAt: meeting.createdAt,
       organizer: publicUser(user), participants,
     };
+  });
+}
+
+export function registerForMeeting(user: CurrentUser, id: string): Promise<boolean> {
+  return enqueue(async () => {
+    const all = await readAll();
+    const index = all.findIndex(m => m.id === id);
+    const meeting = all[index];
+    if (!meeting || !hasRole(user, 'student') || !meeting.studentIds.includes(user.id) ||
+        `${meeting.date}T${meeting.time}` <= nowInSpbuTimeZone()) return false;
+    if (!meeting.registeredIds?.includes(user.id)) {
+      all[index] = { ...meeting, registeredIds: [...(meeting.registeredIds ?? []), user.id] };
+      await persist(all);
+    }
+    return true;
   });
 }
 
@@ -132,7 +152,7 @@ export function removeMeetingForUser(user: CurrentUser, id: string, participatio
       return 'deleted';
     }
     if (hasRole(user, 'student') && meeting.studentIds.includes(user.id)) {
-      all[index] = { ...meeting, studentIds: meeting.studentIds.filter(studentId => studentId !== user.id) };
+      all[index] = { ...meeting, registeredIds: meeting.registeredIds?.filter(id => id !== user.id), studentIds: meeting.studentIds.filter(studentId => studentId !== user.id) };
       await persist(all);
       return 'unassigned';
     }

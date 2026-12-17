@@ -10,7 +10,7 @@ import { isCalendarDate, isClockTime, meetingSortKey, sortMeetings, nowInSpbuTim
   normalizeSearch, formatEventDate, searchMeetings, searchStudents } from '../src/modules/events/model/types.ts';
 import { isHomeFeed } from '../src/modules/home/types.ts';
 import { getDemoArticle, getDemoFilters, getDemoList, isPsychoDemoEnabled, toDemoArticles } from '../src/modules/education/mock/demo.ts';
-import { createSubmission, reviewSubmission, listApprovedArticles, listPublicWall,
+import { createSubmission, reviewSubmission, listApprovedArticles, listJournal, shareEntry, commentEntry,
   listForReview } from '../src/modules/auth/server/demo-content.ts';
 
 const me = { id: 'u1', username: 'sasha', displayName: 'Саша Лебедева', roles: ['student'] };
@@ -130,7 +130,7 @@ test('Approved submissions appear in catalog only after review; wall hides autho
     const submission = await createSubmission('article',consultant,title,'Текст статьи, который появится после рецензирования.');
     assert.equal((await listApprovedArticles()).length,0);
     assert.equal((await listForReview('article')).length,1);
-    assert.equal((await listPublicWall()).length,0);
+    assert.equal((await listJournal(me, false)).length,0);
     assert.equal((await reviewSubmission('article',submission.id,'approved'))?.status,'approved');
     const approved = await listApprovedArticles();
     assert.equal(approved.length,1);
@@ -140,9 +140,19 @@ test('Approved submissions appear in catalog only after review; wall hides autho
     assert.equal(getDemoArticle(converted[0].slug, converted)?.body,submission.body);
     assert.equal(await reviewSubmission('article',submission.id,'rejected'),null);
     const wall=await createSubmission('wall',me,'','Текст анонимного сообщения');
-    await reviewSubmission('wall',wall.id,'approved');
-    assert.equal((await listPublicWall()).length,1);
-    assert.equal('authorId' in (await listPublicWall())[0],false);
+    const psychologist = { ...me, id: 'p1', roles: ['psychologist'] };
+    assert.equal(await reviewSubmission('wall',wall.id,'approved'), null);
+    assert.equal((await listJournal(psychologist,true)).length,0);
+    assert.equal(await commentEntry(psychologist,wall.id,'Ответ'),false);
+    assert.equal(await shareEntry(consultant,wall.id,psychologist),false);
+    assert.equal(await shareEntry(me,wall.id,psychologist),true);
+    assert.equal(await shareEntry(me,wall.id,psychologist),false);
+    assert.equal('authorId' in (await listJournal(psychologist,true))[0],false);
+    assert.equal(await commentEntry(psychologist,wall.id,'Ответ'),true);
+    assert.equal(await commentEntry(psychologist,wall.id,'Ещё'),false);
+    assert.equal((await listJournal(me,false))[0].comment,'Ответ');
+    assert.deepEqual(await listJournal(consultant,false),[]);
+    assert.deepEqual(await listJournal(consultant,true),[]);
     const second=await createSubmission('article', consultant, 'Отклонённая статья', 'Текст, который не появится в каталоге');
     await reviewSubmission('article',second.id,'rejected');
     assert.equal((await listApprovedArticles()).length,1);

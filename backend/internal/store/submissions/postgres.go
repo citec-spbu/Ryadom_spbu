@@ -13,16 +13,19 @@ import (
 var ErrStaleRevision = errors.New("article changed since it was opened for review")
 
 type Submission struct {
-	ID         string
-	Kind       string
-	AuthorID   string
-	AuthorName string
-	Title      string
-	VideoURL   *string
-	Body       string
-	Status     string
-	CreatedAt  time.Time
-	Revision   int
+	ID             string
+	Kind           string
+	AuthorID       string
+	AuthorName     string
+	Title          string
+	VideoURL       *string
+	Body           string
+	Status         string
+	CreatedAt      time.Time
+	Revision       int
+	PsychologistID string
+	Psychologist   string
+	Comment        string
 }
 
 type Store struct {
@@ -36,17 +39,20 @@ func New(db *sql.DB) *Store {
 func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submission, error) {
 	query := `
 		SELECT s.id::text, s.kind, s.author_id::text, u.display_name, COALESCE(s.title, ''),
-		       s.body, s.video_url, s.status, s.created_at, s.revision
+		       s.body, s.video_url, s.status, s.created_at, s.revision,
+               COALESCE(s.psychologist_id::text,''), COALESCE(ps.display_name,''), COALESCE(s.psychologist_comment,'')
 		FROM content_submissions s JOIN auth_users u ON u.id = s.author_id
+		LEFT JOIN auth_users ps ON ps.id = s.psychologist_id
 		WHERE s.kind = $1`
 	args := []any{kind}
 	switch view {
-	case "public":
-		query += " AND s.kind = 'wall' AND s.status = 'approved'"
+	case "inbox":
+		query += " AND s.kind = 'wall' AND s.psychologist_id = $2::bigint"
+		args = append(args, userID)
 	case "queue":
-		query += " AND s.status = 'pending'"
+		query += " AND s.kind = 'article' AND s.status = 'pending'"
 	case "mine":
-		query += " AND s.kind = 'article' AND s.author_id = $2::bigint"
+		query += " AND s.author_id = $2::bigint"
 		args = append(args, userID)
 	default:
 		return nil, fmt.Errorf("unsupported submission view %q", view)
@@ -62,7 +68,7 @@ func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submissi
 	for rows.Next() {
 		var item Submission
 		if err := rows.Scan(&item.ID, &item.Kind, &item.AuthorID, &item.AuthorName,
-			&item.Title, &item.Body, &item.VideoURL, &item.Status, &item.CreatedAt, &item.Revision); err != nil {
+			&item.Title, &item.Body, &item.VideoURL, &item.Status, &item.CreatedAt, &item.Revision, &item.PsychologistID, &item.Psychologist, &item.Comment); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -142,7 +148,7 @@ func (s *Store) Review(ctx context.Context, kind, id, reviewerID, status string,
 	err = tx.QueryRowContext(ctx, `
 		SELECT s.author_id::text, u.display_name, COALESCE(s.title, ''), s.body, s.video_url, s.material_id, s.revision
 		FROM content_submissions s JOIN auth_users u ON u.id = s.author_id
-		WHERE s.id = $1::uuid AND s.kind = $2 AND s.status = 'pending'
+		WHERE s.id = $1::uuid AND s.kind = 'article' AND s.kind = $2 AND s.status = 'pending'
 		FOR UPDATE OF s`, id, kind).
 		Scan(&item.AuthorID, &item.AuthorName, &item.Title, &item.Body, &item.VideoURL, &materialID, &item.Revision)
 	if err != nil {
@@ -215,4 +221,41 @@ func publishArticle(
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE content_submissions SET material_id = $2 WHERE id = $1::uuid", id, newMaterialID)
 	return err
+}
+
+type Psychologist struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+}
+
+func (s *Store) Psychologists(ctx context.Context, author string) ([]Psychologist, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,display_name FROM auth_users WHERE roles ? 'psychologist' AND id <> $1 ORDER BY display_name,id`, author)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Psychologist{}
+	for rows.Next() {
+		var item Psychologist
+		if err := rows.Scan(&item.ID, &item.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (s *Store) Share(ctx context.Context, id, author, recipient string) error {
+	return s.db.QueryRowContext(ctx, `
+ UPDATE content_submissions SET psychologist_id = p.id FROM auth_users p
+ WHERE content_submissions.id=$1 AND kind='wall' AND author_id=$2
+ AND psychologist_id IS NULL AND p.id::text=$3 AND p.id <> author_id
+ AND p.roles ? 'psychologist' RETURNING content_submissions.id`, id, author, recipient).Scan(&id)
+}
+
+func (s *Store) Comment(ctx context.Context, id, recipient, comment string) error {
+	return s.db.QueryRowContext(ctx, `
+ UPDATE content_submissions SET psychologist_comment=$3
+ WHERE id=$1 AND kind='wall' AND psychologist_id=$2 AND psychologist_comment IS NULL
+ RETURNING id`, id, recipient, comment).Scan(&id)
 }

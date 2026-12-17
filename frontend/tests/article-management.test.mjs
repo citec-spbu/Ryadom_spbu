@@ -49,7 +49,7 @@ test('an author alone can change/delete their articles, and editing withdraws pu
     assert.equal((await listOwnArticles(a)).length, 0);
     assert.equal((await listApprovedArticles()).length, 0);
     assert.equal((await listOwnArticles(b))[0].id, other.id);
-    assert.equal((await listForReview('wall')).length, 1, 'other content unaffected');
+    assert.equal((await listForReview('wall')).length, 0, 'private entries never enter review');
   } finally {
     process.chdir(previous); await rm(directory, { recursive: true, force: true });
   }

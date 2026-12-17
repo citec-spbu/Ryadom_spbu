@@ -18,7 +18,7 @@ tags:
   - name: Auth
     description: Вход в существующий аккаунт, сессии и управление ролями
   - name: Wall
-    description: Анонимные записи стены и их модерация
+    description: Личный дневник и ответы психологов
   - name: Events
     description: Назначенные встречи и управление участием
   - name: Practices
@@ -514,23 +514,21 @@ paths:
   /api/v1/wall:
     get:
       tags: [Wall]
-      summary: Получить записи стены или очередь модерации
-      description: |
-        Без view или с view=public возвращаются одобренные анонимные записи.
-        view=queue показывает записи на проверке пользователю с ролью moderator.
+      summary: Получить записи дневника или список психологов
+      description: mine возвращает свои записи студента, psychologists — психологов для выбора, inbox — записи, отправленные текущему психологу.
       operationId: listWallPosts
       security:
-        - {}
         - SessionCookie: []
       parameters:
         - name: view
           in: query
           schema:
             type: string
-            enum: [public, queue]
+            enum: [mine, inbox, psychologists]
+            default: mine
       responses:
         '200':
-          description: Публичные записи или очередь модерации
+          description: Записи или психологи
           content:
             application/json:
               schema:
@@ -541,8 +539,12 @@ paths:
                     type: array
                     items:
                       anyOf:
-                        - $ref: '#/components/schemas/WallQueueItem'
-                        - $ref: '#/components/schemas/PublicWallPost'
+                        - $ref: '#/components/schemas/JournalEntry'
+                        - type: object
+                          required: [id, displayName]
+                          properties:
+                            id: { type: string }
+                            displayName: { type: string }
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -553,7 +555,7 @@ paths:
           $ref: '#/components/responses/InternalError'
     post:
       tags: [Wall]
-      summary: Отправить запись на модерацию
+      summary: Сохранить личную запись
       description: Доступно с ролью student.
       operationId: createWallPost
       security:
@@ -570,12 +572,16 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 5000
-                title:
-                  type: string
-                  description: Для записи стены не используется.
       responses:
         '201':
-          $ref: '#/components/responses/SubmissionCreated'
+          description: Запись сохранена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string, format: uuid }
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -592,9 +598,8 @@ paths:
       - $ref: '#/components/parameters/SubmissionID'
     patch:
       tags: [Wall]
-      summary: Одобрить или отклонить запись стены
-      description: Доступно с ролью moderator.
-      operationId: reviewWallPost
+      summary: Отправить запись одному психологу или оставить один ответ
+      operationId: updateJournalEntry
       security:
         - SessionCookie: []
       requestBody:
@@ -602,10 +607,28 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ReviewDecision'
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [psychologistId]
+                  properties:
+                    psychologistId: { type: string }
+                - type: object
+                  additionalProperties: false
+                  required: [comment]
+                  properties:
+                    comment: { type: string, minLength: 1, maxLength: 5000 }
       responses:
         '200':
-          $ref: '#/components/responses/SubmissionChanged'
+          description: Запись передана или ответ сохранён
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { type: string, enum: [shared, answered] }
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -792,6 +815,35 @@ paths:
         '503':
           $ref: '#/components/responses/EventStorageUnavailable'
   /api/v1/events/{id}/participation:
+    post:
+      tags: [Events]
+      summary: Записаться на предстоящую встречу по приглашению
+      operationId: registerForEvent
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Участие подтверждено
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registered]
+                properties:
+                  registered: { type: boolean }
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '404':
+          description: Нет приглашения или запись закрыта
+        '503':
+          $ref: '#/components/responses/EventStorageUnavailable'
     delete:
       tags: [Events]
       summary: Отменить своё участие во встрече
@@ -1174,7 +1226,7 @@ components:
           type: string
           enum: [pending, approved, rejected]
 
-    PublicWallPost:
+    SubmissionBody:
       type: object
       required: [id, body, createdAt]
       properties:
@@ -1187,21 +1239,19 @@ components:
           type: string
           format: date-time
 
-    WallQueueItem:
+    JournalEntry:
       allOf:
-        - $ref: '#/components/schemas/SubmissionState'
-        - $ref: '#/components/schemas/PublicWallPost'
+        - $ref: '#/components/schemas/SubmissionBody'
         - type: object
-          required: [kind]
           properties:
-            kind:
-              type: string
-              enum: [wall]
+            psychologistId: { type: string }
+            psychologist: { type: string }
+            comment: { type: string }
 
     ArticleSubmission:
       allOf:
         - $ref: '#/components/schemas/SubmissionState'
-        - $ref: '#/components/schemas/PublicWallPost'
+        - $ref: '#/components/schemas/SubmissionBody'
         - type: object
           required: [kind, title, authorId, authorName]
           properties:
@@ -1267,6 +1317,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/EventBase'
         - type: object
+          required: [registered]
+          properties:
+            registered: { type: boolean }
           not:
             required: [participants]
 
@@ -1279,12 +1332,26 @@ components:
             participants:
               type: array
               items:
-                $ref: '#/components/schemas/EventUser'
+                allOf:
+                  - $ref: '#/components/schemas/EventUser'
+                  - type: object
+                    required: [registered]
+                    properties:
+                      registered: { type: boolean }
 
     CreateEventRequest:
       type: object
       additionalProperties: false
-      required: [title, date, time, address, studentIds]
+      required: [title, date, time, address]
+      oneOf:
+        - required: [studentIds]
+          properties:
+            sendToAll: { enum: [false] }
+            studentIds: { minItems: 1 }
+        - required: [sendToAll]
+          properties:
+            sendToAll: { enum: [true] }
+            studentIds: { maxItems: 0 }
       properties:
         title:
           type: string
@@ -1298,9 +1365,12 @@ components:
           type: string
           minLength: 1
           maxLength: 300
+        sendToAll:
+          type: boolean
+          default: false
+          description: Пригласить все текущие аккаунты с ролью student.
         studentIds:
           type: array
-          minItems: 1
           maxItems: 100
           uniqueItems: true
           items:

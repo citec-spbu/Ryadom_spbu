@@ -27,7 +27,7 @@ export function StudentEventReminders() {
   const remove = async (id: string) => {
     setRemovingId(id); setNotice('');
     try {
-      const response = await fetch(`/api/demo-events/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' });
+      const response = await fetch(`/api/demo-events/${encodeURIComponent(id)}?scope=assigned`, { method: 'DELETE', credentials: 'same-origin' });
       if (!response.ok) throw new Error('Не удалось отменить участие во встрече.');
       setEvents(current => current.filter(event => event.id !== id));
       setNotice('Ваше участие во встрече отменено.');
@@ -41,6 +41,6 @@ export function StudentEventReminders() {
     {state === 'loading' && <p role="status">Загружаем напоминания…</p>}
     {state === 'error' && <p role="alert">Напоминания временно недоступны.</p>}
     {state === 'ready' && (upcoming.length === 0 ? <p className="staffHint">Предстоящих встреч пока нет.</p>
-      : <div className="meetingRemindersList">{upcoming.map(event => <EventCard key={event.id} event={event} onRemove={id => void remove(id)} removeBusy={removingId !== null} removeLabel="Отменить участие" />)}</div>)}
+      : <div className="meetingRemindersList">{upcoming.map(event => <EventCard key={event.id} event={event} onRemove={id => void remove(id)} removeBusy={removingId !== null} removeLabel={event.registered ? 'Отменить участие' : 'Отклонить приглашение'} />)}</div>)}
   </div>;
 }

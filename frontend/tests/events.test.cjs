@@ -63,10 +63,16 @@ function execute(p, stub) {
     assert.equal((await service.listAvailableStudents(accounts[0])).length, 2);
     await assert.rejects(service.createMeeting(accounts[2], {}));
     await assert.rejects(service.createMeeting(accounts[0], { title: 'Bad', date: '2030-01-01', time: '09:00', address: 'A', studentIds: ['a1'] }), /invalid_students/);
-    const first = await service.createMeeting(accounts[0], { title: 'Консультация', date: '2030-01-01', time: '09:00', address: 'СПбГУ, аудитория 5', studentIds: ['s1', 's2'] });
+    const first = await service.createMeeting(accounts[0], { title: 'Консультация', date: '2030-01-01', time: '09:00', address: 'СПбГУ, аудитория 5', studentIds: [], sendToAll: true });
     assert.equal(first.participants.length, 2);
     const second = await service.createMeeting(accounts[1], { title: 'Другой консультант', date: '2030-01-02', time: '11:00', address: 'Онлайн', studentIds: ['s2'] });
     assert.ok(second.id);
+    assert.equal(await service.registerForMeeting(accounts[2], second.id), false);
+    assert.equal(await service.registerForMeeting(accounts[2], first.id), true);
+    assert.equal(await service.registerForMeeting(accounts[2], first.id), true);
+    assert.deepEqual((await service.listCreatedMeetings(accounts[0]))[0].participants.filter(p => p.registered).map(p => p.id), ['s1']);
+    assert.equal((await service.listAssignedMeetings(accounts[2]))[0].registered, true);
+    assert.equal((await service.listAssignedMeetings(accounts[3]))[0].registered, false);
     assert.equal((await service.listCreatedMeetings(accounts[0])).length, 1, 'specialist sees only own meetings');
     assert.equal((await service.listCreatedMeetings(accounts[1])).length, 1, 'consultant sees only own meetings');
     const s1Meetings = await service.listAssignedMeetings(accounts[2]);

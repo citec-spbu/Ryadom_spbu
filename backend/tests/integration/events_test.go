@@ -120,6 +120,17 @@ func TestEventFrontendContract(t *testing.T) {
 	}
 
 	itemPath := endpoint + "/" + item.ID
+	signup := itemPath + "/participation"
+	authRequest(t, server, "POST", signup, nil, outsideStudent, 404).Body.Close()
+	for i := 0; i < 2; i++ {
+		authRequest(t, server, "POST", signup, nil, student, 200).Body.Close()
+	}
+	if string(assignedList(student)[0]["registered"]) != "true" || string(assignedList(otherStudent)[0]["registered"]) != "false" {
+		t.Fatal("incorrect signup")
+	}
+	if attendees := staffList(organizer)[0].Participants; attendees[0].Registered == attendees[1].Registered {
+		t.Fatal("creator cannot distinguish responses")
+	}
 	authRequest(t, server, "DELETE", itemPath, nil, psychologist, 404)
 	authRequest(t, server, "DELETE", itemPath, nil, outsideStudent, 404)
 	checkAction := func(who *http.Cookie, want string) {
@@ -141,4 +152,11 @@ func TestEventFrontendContract(t *testing.T) {
 		t.Fatal("the deleted event is still visible")
 	}
 	authRequest(t, server, "POST", endpoint, input, psychologist, 201)
+	input.SendToAll = true
+	input.StudentIDs = nil
+	decodeResponse(t, authRequest(t, server, "POST", endpoint, input, organizer, 201), &created)
+	if len(created.Event.Participants) != 3 || len(assignedList(outsideStudent)) != 1 {
+		t.Fatal("missing broadcast invitation")
+	}
+
 }

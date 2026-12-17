@@ -52,7 +52,7 @@ verify('Exactly one shared SiteHeader component', () => {
 });
 verify('All protected UI links have their intended role', () => {
   const header = read('src/modules/navigation/components/SiteHeader.tsx');
-  assert.match(header, /'moderator'/); assert.match(header, /'reviewer'/); assert.match(header, /'admin'/);
+  assert.match(header, /Записи для ответа', role: 'psychologist'/); assert.match(header, /'reviewer'/); assert.match(header, /'admin'/);
   const actions = read('src/modules/auth/components/RoleLink.tsx');
   assert.match(actions, /role="consultant"/);
   assert.match(actions, /role="student"|role, href/);

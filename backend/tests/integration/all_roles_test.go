@@ -45,7 +45,7 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	check(http.MethodGet, "/api/v1/users", nil, http.StatusOK)
 	check(http.MethodPatch, "/api/v1/users",
 		map[string]any{"username": "new.student", "roles": []string{"student"}}, http.StatusOK)
-	_, otherStudent := login("new.student")
+	studentSession, otherStudent := login("new.student")
 
 	approval := map[string]string{"status": "approved"}
 	const articles = "/api/v1/psychoeducation/articles"
@@ -63,13 +63,32 @@ func TestSingleAccountCanUseAllRoles(t *testing.T) {
 	authRequest(t, server, http.MethodPatch, articles+"/"+unreviewed, approval, consultant, http.StatusForbidden).Body.Close()
 
 	const wall = "/api/v1/wall"
-	wallID := submit(wall, map[string]string{"body": "Запись на стене."}, session)
-	check(http.MethodGet, wall+"?view=queue", nil, http.StatusOK)
-	check(http.MethodPatch, wall+"/"+wallID, approval, http.StatusOK)
-	var published struct{ Items []struct{ ID string } }
-	decodeResponse(t, authRequest(t, server, http.MethodGet, wall, nil, nil, http.StatusOK), &published)
-	if len(published.Items) != 1 || published.Items[0].ID != wallID {
-		t.Fatalf("approved post missing from the public wall: %+v", published)
+	wallID := submit(wall, map[string]string{"body": "Личная запись"}, studentSession)
+	path := wall + "/" + wallID
+	check(http.MethodGet, wall+"?view=queue", nil, 400)
+	check(http.MethodPatch, path, approval, 400)
+	authRequest(t, server, "GET", wall, nil, nil, 401).Body.Close()
+	inbox := func(expected int) {
+		var result struct {
+			Items []struct{ ID, AuthorID, Comment string }
+		}
+		decodeResponse(t, authRequest(t, server, "GET", wall+"?view=inbox", nil, session, 200), &result)
+		if len(result.Items) != expected || (expected > 0 && (result.Items[0].AuthorID != "" || result.Items[0].ID != wallID)) {
+			t.Fatalf("inbox: %+v", result)
+		}
+	}
+	inbox(0)
+	reply := map[string]string{"comment": "Ответ"}
+	check("PATCH", path, reply, 404)
+	share := map[string]string{"psychologistId": user.ID}
+	check("PATCH", path, share, 404)
+	authRequest(t, server, "PATCH", path, share, studentSession, 200).Body.Close()
+	inbox(1)
+	check("PATCH", path, reply, 200)
+	var mine struct{ Items []struct{ Comment string } }
+	decodeResponse(t, authRequest(t, server, "GET", wall, nil, studentSession, 200), &mine)
+	if len(mine.Items) != 1 || mine.Items[0].Comment != "Ответ" {
+		t.Fatal("missing reply")
 	}
 
 	const practices = "/api/v1/practices"
