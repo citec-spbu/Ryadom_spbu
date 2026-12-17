@@ -101,15 +101,25 @@ DATABASE_URL=postgres://ryadom:ryadom@localhost:5432/ryadom?sslmode=disable
 ENV
 fi
 
-if [[ ! -f frontend/.env.local ]]; then
-  cat > frontend/.env.local <<'ENV'
-HOME_API_URL=http://localhost:8080
-HOME_API_PATH=/api/v1/home
-AUTH_API_BASE_URL=http://localhost:8080
-PSYCHO_API_MODE=backend
-PSYCHO_API_BASE_URL=http://localhost:8080
-ENV
-fi
+mkdir -p frontend
+node <<'NODE'
+const fs = require('node:fs');
+const path = 'frontend/.env.local';
+const managed = new Set(['HOME_API_MODE', 'HOME_API_URL', 'HOME_API_PATH', 'AUTH_API_BASE_URL', 'PSYCHO_API_MODE', 'PSYCHO_API_BASE_URL']);
+const existing = fs.existsSync(path) ? fs.readFileSync(path, 'utf8').split(/\\r?\\n/) : [];
+const kept = existing.filter(line => {
+  const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=/);
+  return !match || !managed.has(match[1]);
+});
+kept.push(
+  'HOME_API_URL=http://localhost:8080',
+  'HOME_API_PATH=/api/v1/home',
+  'AUTH_API_BASE_URL=http://localhost:8080',
+  'PSYCHO_API_MODE=backend',
+  'PSYCHO_API_BASE_URL=http://localhost:8080'
+);
+fs.writeFileSync(path, kept.filter(Boolean).join('\\n') + '\\n', { mode: 0o600 });
+NODE
 
 echo "Подтягиваю frontend-зависимости…"
 (
