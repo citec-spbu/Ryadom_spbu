@@ -125,6 +125,7 @@ echo "Подтягиваю frontend-зависимости…"
 (
   cd frontend
   if [[ -f package-lock.json ]]; then npm ci; else npm install; fi
+  npm test
 )
 
 echo "Запускаю PostgreSQL и Go backend…"
