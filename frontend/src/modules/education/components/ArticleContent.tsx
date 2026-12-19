@@ -173,7 +173,7 @@ function parseMarkdown(body: string): Block[] {
       paragraph.push(lines[index].trim());
       index += 1;
     }
-    blocks.push({ type: 'paragraph', text: paragraph.join(' ') });
+    blocks.push({ type: 'paragraph', text: paragraph.join('\n') });
   }
 
   return blocks;
@@ -210,7 +210,16 @@ export function ArticleContent({ body, title = 'Статья' }: { body: string;
           return <VideoPlayer key={index} url={block.url} title={title} />;
         }
 
-        return <p key={index}>{renderInline(block.text)}</p>;
+        return (
+          <p key={index}>
+            {block.text.split('\n').map((line, lineIndex) => (
+              <span key={lineIndex}>
+                {lineIndex > 0 && <br />}
+                {renderInline(line)}
+              </span>
+            ))}
+          </p>
+        );
       })}
     </div>
   );
