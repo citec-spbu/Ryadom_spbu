@@ -49,14 +49,12 @@ export function MockSsoForm({ returnTo, demoMode }: { returnTo: string; demoMode
         <form onSubmit={event => void submit(event)}>
           <label htmlFor="sso-username">Имя пользователя</label>
           <input id="sso-username" name="username" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" required minLength={1} maxLength={100} />
-          <small>{demoMode ? 'Введите логин (1–100 символов) или выберите тестовый аккаунт.' : 'Логин от 3 до 64 символов. Начните с латинской буквы или цифры. Также допустимы точка, дефис и подчёркивание. Пример — student.demo.'}</small>
           <label htmlFor="sso-password">Пароль</label>
           <div className="ssoPasswordField">
             <input id="sso-password" name="password" type={reveal ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required minLength={1} />
             <button type="button" onClick={() => setReveal(v => !v)} aria-label={reveal ? 'Скрыть пароль' : 'Показать пароль'}>{reveal ? 'Скрыть' : 'Показать'}</button>
           </div>
           {error && <p role="alert" className="ssoError">{error}</p>}
-          <small>{demoMode ? 'Введите пароль тестового аккаунта (1–200 символов).' : 'Пароль обязателен, до 72 байт в UTF-8.'}</small>
           <button className="ssoSubmit" disabled={busy} type="submit">{busy ? 'Выполняется вход…' : 'Вход'}</button>
         </form>
         {demoMode && <div className="ssoAccountChooser">

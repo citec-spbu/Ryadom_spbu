@@ -111,7 +111,7 @@ function JournalEntry({ entry, inbox, specialists, onChange }: {
     </div> : !inbox && entry.psychologistId && !changing ? null
       : !inbox && !specialists.some(person => person.id !== entry.psychologistId) ? <small>Сейчас нет доступных психологов.</small>
       : <>
-        {inbox ? <label>Комментарий автору (1–5000 символов, не только пробелы)
+        {inbox ? <label>Комментарий автору (1–5000 символов)
           <textarea rows={4} maxLength={5000} disabled={busy} value={value} onChange={e => setValue(e.target.value)} />
         </label> : <div className="journalSpecialistSearch">
           <label htmlFor={`psychologist-search-${entry.id}`}>Кому отправить запись? Введите имя и выберите одного психолога из результатов.</label>
