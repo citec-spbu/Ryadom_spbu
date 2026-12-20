@@ -108,6 +108,7 @@ export function MyArticles({ refreshKey }: { refreshKey: number }) {
       <Link className="backLink" href="/psychoeducation">← Назад в психопросвет</Link>
       <div className="staffActions myArticlesHeading">
         <h2 id="own-articles-title">Мои статьи</h2>
+        <Link className="uiButton" href="/psychoeducation/create">Добавить статью</Link>
         <button type="button" className="uiButtonSecondary" disabled={busy !== null} onClick={() => void load()}>Обновить список</button>
       </div>
       <p className="staffHint">Вы можете редактировать и удалять свои статьи. Изменённая статья повторно направляется на рецензирование.</p>

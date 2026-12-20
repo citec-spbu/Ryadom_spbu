@@ -55,7 +55,12 @@ function PracticeList() {
 
   return <section className="staffPage myArticles">
     <Link className="backLink" href="/practices">← Все практики</Link>
-    <h1>Мои практики</h1>
+    <div className="staffActions myPracticesHeading">
+      <h1>Мои практики</h1>
+      <Link className="uiButton" href="/practices/create">Добавить практику</Link>
+      <button className="uiButtonSecondary" disabled={busy || state === 'loading'}
+        onClick={() => { setConfirming(null); retry(n => n + 1); }}>Обновить список</button>
+    </div>
     <p className="staffHint">После изменения практика будет скрыта из каталога до повторного одобрения.</p>
     {notice && <p role="status" className="meetingNotice">{notice}</p>}
     {editing ? <PracticeCreateForm editing={editing} onCancel={() => setEditing(null)} onSaved={() => {
@@ -63,11 +68,6 @@ function PracticeList() {
       setNotice('Изменения отправлены на рецензирование.');
       retry(n => n + 1);
     }} /> : <>
-      <div className="staffActions">
-        <Link className="uiButton" href="/practices/create">Добавить практику</Link>
-        <button className="uiButtonSecondary" disabled={busy || state === 'loading'}
-          onClick={() => { setConfirming(null); retry(n => n + 1); }}>Обновить список</button>
-      </div>
       {state === 'loading' && <p role="status">Загружаем практики…</p>}
       {state === 'error' && <p role="alert">Не удалось загрузить практики. Обновите список.</p>}
       {state === 'ready' && <>

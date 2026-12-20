@@ -111,3 +111,25 @@
 .journalSpecialistResults p{margin:0;padding:9px;color:var(--ui-muted,#565e66);font-size:13px}
 .journalSelectedSpecialist{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 12px;border:1px solid var(--ui-border,#d7dbe0);border-radius:8px;background:#f8f9fa}
 .journalSelectedSpecialist button{border:0;background:transparent;color:var(--ui-brand,#9f2d20);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+
+/* My articles/practices heading actions */
+.myPracticesHeading {
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0 14px;
+}
+.myPracticesHeading h1 {
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .myPracticesHeading,
+  .myArticlesHeading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .myPracticesHeading > *,
+  .myArticlesHeading > * {
+    width: 100%;
+  }
+}
