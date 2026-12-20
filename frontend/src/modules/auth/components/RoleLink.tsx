@@ -12,7 +12,7 @@ export function RoleLink({ role, href, children, secondary = false }: { role: Us
 }
 
 export function PsychoeducationCreateAction() {
-  return <div className="authContextAction"><RoleLink role="consultant" href="/psychoeducation/create">Написать статью</RoleLink><RoleLink role="consultant" href="/psychoeducation/mine" secondary>Мои статьи</RoleLink></div>;
+  return <div className="authContextAction"><RoleLink role="consultant" href="/psychoeducation/create">Добавить статью</RoleLink><RoleLink role="consultant" href="/psychoeducation/mine" secondary>Мои статьи</RoleLink></div>;
 }
 
 /** Practice action is inside its catalog, not in the shared sidebar. */

@@ -57,9 +57,11 @@ function PracticeList() {
     <Link className="backLink" href="/practices">← Все практики</Link>
     <div className="staffActions myPracticesHeading">
       <h1>Мои практики</h1>
-      <Link className="uiButton" href="/practices/create">Добавить практику</Link>
-      <button className="uiButtonSecondary" disabled={busy || state === 'loading'}
-        onClick={() => { setConfirming(null); retry(n => n + 1); }}>Обновить список</button>
+      <div className="myArticlesHeadingActions">
+        <Link className="uiButton" href="/practices/create">Добавить практику</Link>
+        <button className="uiButtonSecondary" disabled={busy || state === 'loading'}
+          onClick={() => { setConfirming(null); retry(n => n + 1); }}>Обновить список</button>
+      </div>
     </div>
     <p className="staffHint">После изменения практика будет скрыта из каталога до повторного одобрения.</p>
     {notice && <p role="status" className="meetingNotice">{notice}</p>}

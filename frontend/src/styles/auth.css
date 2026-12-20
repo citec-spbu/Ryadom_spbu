@@ -122,14 +122,23 @@
 .myPracticesHeading h1 {
   margin: 0;
 }
+.myArticlesHeadingActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.myArticlesHeadingActions > * {
+  flex: 0 0 auto;
+}
 @media (max-width: 760px) {
   .myPracticesHeading,
   .myArticlesHeading {
     align-items: stretch;
     flex-direction: column;
   }
-  .myPracticesHeading > *,
-  .myArticlesHeading > * {
-    width: 100%;
+  .myArticlesHeadingActions {
+    justify-content: flex-start;
   }
 }
