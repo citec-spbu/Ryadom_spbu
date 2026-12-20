@@ -247,7 +247,7 @@ func publishTags(ctx context.Context, tx *sql.Tx, id string) error {
  SELECT s.material_id, tag.name FROM content_submissions s,
  jsonb_array_elements_text(s.tags) AS tag(name) WHERE s.id=$1::uuid
  ), resolved AS (
- SELECT name, COALESCE((SELECT slug FROM material_tags t WHERE lower(t.name)=lower(n.name) ORDER BY id LIMIT 1),
+ SELECT lower(name) AS name, COALESCE((SELECT slug FROM material_tags t WHERE lower(t.name)=lower(n.name) ORDER BY id LIMIT 1),
  'tag-' || md5(lower(name))) AS slug FROM names n
  ), saved AS (
  INSERT INTO material_tags(slug,name) SELECT DISTINCT ON (slug) slug,name FROM resolved ORDER BY slug,name

@@ -306,7 +306,7 @@ func submissionTags(input map[string]any) ([]string, bool) {
 		}
 		key := strings.ToLower(name)
 		if !seen[key] {
-			tags = append(tags, name)
+			tags = append(tags, key)
 			seen[key] = true
 		}
 	}

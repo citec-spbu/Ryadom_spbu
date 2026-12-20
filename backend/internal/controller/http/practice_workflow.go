@@ -2,7 +2,6 @@ package http
 
 import (
 	"math"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -180,8 +179,11 @@ func (draft practiceDraft) toPractice() (core.Practice, bool) {
 		return core.Practice{}, false
 	}
 	uniqueTags := make([]string, 0, len(tags))
+	seenTags := make(map[string]struct{}, len(tags))
 	for _, tag := range tags {
-		if !slices.Contains(uniqueTags, tag) {
+		tag = strings.ToLower(tag)
+		if _, exists := seenTags[tag]; !exists {
+			seenTags[tag] = struct{}{}
 			uniqueTags = append(uniqueTags, tag)
 		}
 	}
