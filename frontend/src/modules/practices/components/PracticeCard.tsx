@@ -4,7 +4,7 @@ import type { Practice } from '@/modules/practices/model/types';
 
 export function PracticeCard({ practice }: { practice: Practice }) {
   return (
-    <article className={`practiceCard practiceKind-${practice.kind}`}>
+    <article data-notice={`practice:${practice.slug}`} className={`practiceCard practiceKind-${practice.kind}`}>
       <div className="practiceCardAccent" aria-hidden="true" />
       <div className="practiceCardBody">
         <div className="practiceMeta">

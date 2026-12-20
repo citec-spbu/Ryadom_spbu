@@ -39,6 +39,7 @@ export function ReviewQueue({ kind }: { kind: Kind }) {
         return;
       }
       if (!response.ok) throw new Error('Не удалось сохранить решение.');
+      window.dispatchEvent(new Event('ryadom:refresh'));
       setItems(current => current.filter(item => item.id !== id));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Ошибка.'); }
     finally { setBusy(null); }

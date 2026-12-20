@@ -77,6 +77,7 @@ function JournalEntry({ entry, inbox, specialists, onChange }: {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
       });
       if (!response.ok) throw new Error('failed');
+      window.dispatchEvent(new Event('ryadom:refresh'));
       onChange(inbox ? { ...entry, comment: value.trim() } : {
         ...entry, psychologistId: revoke ? undefined : selected?.id,
         psychologist: revoke ? undefined : selected?.displayName,
@@ -104,16 +105,16 @@ function JournalEntry({ entry, inbox, specialists, onChange }: {
         }}>{changing ? 'Отменить выбор' : 'Сменить психолога'}</button>
       </div>
     </>}
-    {entry.comment ? <div role="status">
+    {entry.comment ? <div role="status" data-notice={!inbox ? `reply:${entry.id}` : undefined}>
       <strong>{inbox ? 'Ваш ответ' : 'Ответ психолога'}</strong>
       <p className="staffPreserveLines">{entry.comment}</p>
     </div> : !inbox && entry.psychologistId && !changing ? null
       : !inbox && !specialists.some(person => person.id !== entry.psychologistId) ? <small>Сейчас нет доступных психологов.</small>
       : <>
-        {inbox ? <label>Комментарий автору
+        {inbox ? <label>Комментарий автору (1–5000 символов, не только пробелы)
           <textarea rows={4} maxLength={5000} disabled={busy} value={value} onChange={e => setValue(e.target.value)} />
         </label> : <div className="journalSpecialistSearch">
-          <label htmlFor={`psychologist-search-${entry.id}`}>Кому отправить запись?</label>
+          <label htmlFor={`psychologist-search-${entry.id}`}>Кому отправить запись? Введите имя и выберите одного психолога из результатов.</label>
           {selected ? <div className="journalSelectedSpecialist">
             <span>{selected.displayName}</span>
             <button type="button" disabled={busy} onClick={() => {

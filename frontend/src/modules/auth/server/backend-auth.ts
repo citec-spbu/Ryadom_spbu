@@ -35,6 +35,7 @@ type ContentKind = keyof typeof contentPaths;
 type ContentPath = (typeof contentPaths)[ContentKind];
 type Endpoint =
   | '/api/v1/auth/session'
+  | '/api/v1/menu'
   | '/api/v1/users'
   | ContentPath
   | `${ContentPath}/${string}`

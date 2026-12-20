@@ -37,6 +37,7 @@ export function CatalogFilters({
           onChange={(event: ChangeEvent<HTMLInputElement>) => onChange({ ...filters, q: event.target.value })}
         />
       </label>
+      <small className="staffHint">До 100 символов, например «сон».</small>
 
       <div className="filterGroup">
         <span className="filterLabel">Тип материала</span>

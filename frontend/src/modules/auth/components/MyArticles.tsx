@@ -23,7 +23,7 @@ type MyArticle = Readonly<{
   status: 'pending' | 'approved' | 'rejected';
 }>;
 const LABELS: Record<MyArticle['status'], string> = {
-  pending: 'На проверке', approved: 'Опубликована', rejected: 'Отклонена',
+  pending: 'На проверке', approved: 'Одобрено', rejected: 'Не одобрено',
 };
 
 export function MyArticles({ refreshKey }: { refreshKey: number }) {
@@ -105,6 +105,7 @@ export function MyArticles({ refreshKey }: { refreshKey: number }) {
   };
   return <RoleGate role="consultant">
     <section id="my-articles" className="staffPage myArticles" aria-labelledby="own-articles-title">
+      <Link className="backLink" href="/psychoeducation">← Назад в психопросвет</Link>
       <div className="staffActions myArticlesHeading">
         <h2 id="own-articles-title">Мои статьи</h2>
         <button type="button" className="uiButtonSecondary" disabled={busy !== null} onClick={() => void load()}>Обновить список</button>
@@ -121,12 +122,12 @@ export function MyArticles({ refreshKey }: { refreshKey: number }) {
           <h3>{article.title}</h3>
           <p className="staffHint">{LABELS[article.status]} · {new Date(article.createdAt).toLocaleDateString('ru-RU')}</p>
           {editing === article.id ? <form className="staffForm" onSubmit={event => void submit(event)}>
-            <label htmlFor={`edit-title-${article.id}`}>Название статьи</label>
+            <label htmlFor={`edit-title-${article.id}`}>Название статьи (1–160 символов)</label>
             <input id={`edit-title-${article.id}`} value={title} onChange={event => setTitle(event.target.value)} minLength={1} maxLength={160} required />
             <ArticleTagsField id={`edit-tags-${article.id}`} value={tagInput} onChange={setTagInput} />
             <ArticleBodyField id={`edit-body-${article.id}`} body={body} onChange={setBody} />
             {article.videoUrl && <VideoUrlField id={`edit-video-${article.id}`} value={videoUrl} onChange={setVideoUrl} />}
-            <label className="staffCheckbox"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /><span>Отправить изменённую статью на повторное рецензирование</span></label>
+            <label className="staffCheckbox"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /><span>Подтверждаю отправку на повторное рецензирование (обязательно)</span></label>
             <div className="staffActions">
               <button className="uiButton" type="submit" disabled={busy !== null || !accepted || title.trim().length < 1 || body.trim().length < 1 || title.trim().length > 160}>Отправить на проверку</button>
               <button className="uiButtonSecondary" type="button" disabled={busy !== null} onClick={() => setEditing(null)}>Отмена</button>

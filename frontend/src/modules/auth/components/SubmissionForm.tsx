@@ -43,14 +43,14 @@ export function SubmissionForm({ kind, onSubmitted }: { kind: SubmissionType; on
     <RoleGate role={isWall ? 'student' : 'consultant'}>
       {sent ? <div className="staffCard" role="status"><h2>{isWall ? 'Запись сохранена' : 'Отправлено на проверку'}</h2><p>{isWall ? 'Сейчас запись видна только вам. В дневнике можно отправить её психологу.' : 'Статья направлена на рецензирование и пока не опубликована.'}</p><Link className="uiButton" href={isWall ? '/wall' : '/psychoeducation'}>Вернуться в раздел</Link></div> :
       <form className="staffCard staffForm" onSubmit={event => void submit(event)} noValidate>
-        {!isWall && <><label htmlFor="submission-title">Название статьи</label><input id="submission-title" value={title} onChange={event => setTitle(event.target.value)} minLength={1} maxLength={160} required aria-describedby="submission-title-help"/><small id="submission-title-help">От 1 до 160 символов</small></>}
+        {!isWall && <><label htmlFor="submission-title">Название статьи</label><input id="submission-title" value={title} onChange={event => setTitle(event.target.value)} minLength={1} maxLength={160} required aria-describedby="submission-title-help"/><small id="submission-title-help">От 1 до 160 символов, например «Как справиться с тревогой»</small></>}
         {!isWall && <ArticleTagsField id="submission-tags" value={tagInput} onChange={setTagInput} />}
         {isWall ? <>
           <label htmlFor="submission-body">Что вы хотите оставить здесь?</label>
           <textarea id="submission-body" value={body} onChange={event => setBody(event.target.value)} minLength={1} maxLength={5000} required rows={9} placeholder="Расскажите о том, что вас беспокоит, без личных данных…" />
-          <small>{body.trim().length}/5000 символов; минимум 1</small>
+          <small>{body.length}/5000 символов; минимум 1 непробельный символ</small>
         </> : <ArticleBodyField id="submission-body" body={body} onChange={setBody} />}
-        {!isWall && <label className="staffCheckbox"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)}/><span>Согласен передать статью на клиническое рецензирование.</span></label>}
+        {!isWall && <label className="staffCheckbox"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)}/><span>Согласен передать статью на клиническое рецензирование (обязательно).</span></label>}
         <p className="staffHint">Не указывайте имена, номера телефонов или другие персональные данные.</p>
         {error && <p className="staffError" role="alert">{error}</p>}
         <button type="submit" className="uiButton" disabled={busy || !valid || (!isWall && !accepted)}>{busy ? (isWall ? 'Сохраняем…' : 'Отправляем…') : (isWall ? 'Сохранить в дневнике' : 'Отправить на рецензирование')}</button>

@@ -41,3 +41,6 @@ var EventAudienceUp string
 
 //go:embed 000012_article_tags.up.sql
 var ArticleTagsUp string
+
+//go:embed 000013_menu_views.up.sql
+var MenuViewsUp string

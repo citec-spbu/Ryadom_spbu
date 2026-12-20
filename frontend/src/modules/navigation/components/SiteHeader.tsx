@@ -1,4 +1,5 @@
 'use client';
+import { badgeText, useMenuCounts } from './useMenuCounts';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -26,6 +27,7 @@ const restrictedLinks: readonly RestrictedItem[] = [
 export function SiteHeader({ activeHref }: { activeHref?: string }) {
   const pathname = usePathname();
   const { user, status } = useAuth();
+  const counts = useMenuCounts(status === "ready" ? user?.id : undefined, pathname);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -46,7 +48,7 @@ export function SiteHeader({ activeHref }: { activeHref?: string }) {
     className={`siteNavLink${isCurrent(href) ? ' isActive' : ''}`}
     aria-current={isCurrent(href) ? 'page' : undefined}
     onClick={() => setMenuOpen(false)}
-  >{label}</Link>;
+  ><span>{label}</span>{counts[href] > 0 && <span className="menuCount">{badgeText(counts[href])}</span>}</Link>;
   return <aside className="siteHeader" aria-label="Меню платформы Рядом">
     <div className="siteHeaderInner">
       <div className="siteHeaderTop">

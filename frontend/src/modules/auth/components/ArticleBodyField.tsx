@@ -43,7 +43,7 @@ export function ArticleBodyField({ id, body, onChange }: { id: string; body: str
 
   function insertUrl(image: boolean) {
     insert(selection => {
-      const url = window.prompt(image ? 'Адрес изображения' : 'Адрес ссылки')?.trim();
+      const url = window.prompt(image ? 'Адрес изображения (http://, https:// или путь с /)' : 'Адрес ссылки (http://, https://, /, # или mailto:)')?.trim();
       if (!url) return;
       if (!isArticleUrl(url, image)) {
         setError('Укажите URL с http:// или https:// либо путь, начинающийся с /.');
@@ -60,7 +60,7 @@ export function ArticleBodyField({ id, body, onChange }: { id: string; body: str
 
   function insertVideo() {
     insert(() => {
-      const url = window.prompt('Ссылка на видео MP4, YouTube, VK Видео или RUTUBE')?.trim();
+      const url = window.prompt('HTTPS-ссылка на MP4, YouTube, VK Видео или RUTUBE, до 2048 байт')?.trim();
       if (!url) return;
       if (!getVideoSource(url)) {
         setError('Укажите поддерживаемую HTTPS-ссылку на видео.');
@@ -88,7 +88,7 @@ export function ArticleBodyField({ id, body, onChange }: { id: string; body: str
       onChange(event.target.value);
       setError('');
     }} minLength={1} maxLength={5000} required rows={9} aria-describedby={`${id}-count`} />
-    <small id={`${id}-count`}>{body.trim().length}/5000 символов</small>
+    <small id={`${id}-count`}>{body.length}/5000 символов. От 1 до 5000 символов вместе с разметкой. Одних пробелов недостаточно.</small>
     {error && <p className="staffError" role="alert">{error}</p>}
     {preview && <section aria-label="Предпросмотр статьи"><ArticleContent body={body} /></section>}
   </>;

@@ -75,6 +75,8 @@ func (r *Router) initRoutes() {
 	if r.authDB != nil {
 		r.mountSubmissions(v1, r.authDB)
 		r.mountEvents(v1, r.authDB)
+		v1.Get("/menu", r.authRequest, r.menuCounts)
+		v1.Post("/menu", r.authRequest, r.menuCounts)
 	}
 
 	// practices (mounted only when WithPractices is provided)

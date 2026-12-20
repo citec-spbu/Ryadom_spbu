@@ -8,7 +8,7 @@ import { Pagination, PAGE_SIZES, usePaginatedItems } from '@/modules/ui/paginati
 import type { Practice } from '../model/types';
 import { PracticeCreateForm } from './PracticeCreateForm';
 
-const labels = { approved: 'Опубликована', pending: 'На проверке', rejected: 'Отклонена' };
+const labels = { approved: 'Одобрено', pending: 'На проверке', rejected: 'Не одобрено' };
 type Submission = { id: string; createdAt: string; status: keyof typeof labels; practice: Practice };
 
 export function MyPractices() {
@@ -54,6 +54,7 @@ function PracticeList() {
   }
 
   return <section className="staffPage myArticles">
+    <Link className="backLink" href="/practices">← Все практики</Link>
     <h1>Мои практики</h1>
     <p className="staffHint">После изменения практика будет скрыта из каталога до повторного одобрения.</p>
     {notice && <p role="status" className="meetingNotice">{notice}</p>}

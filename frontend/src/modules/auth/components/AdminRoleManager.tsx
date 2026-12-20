@@ -89,6 +89,9 @@ export function AdminRoleManager({ demoMode }: { demoMode: boolean }) {
 
       {status === 'ready' && (
         <>
+          <p className="staffHint">Роли сохраняются сразу после выбора. {demoMode
+            ? 'Оставьте хотя бы одну роль. Роли admin.demo менять нельзя.'
+            : 'У исходной учётной записи администратора нельзя снять роль «Администратор».'}</p>
           <div className="staffUserSearch">
             <label htmlFor="role-user-search">Поиск по имени, фамилии или логину</label>
             <div className="staffUserSearchRow">

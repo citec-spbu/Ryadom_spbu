@@ -18,7 +18,7 @@ export function VideoUrlField({ id, value, onChange }: {
       aria-describedby={`${id}-help`}
     />
     <small id={`${id}-help`} className={valid ? undefined : 'staffError'}>
-      Укажите HTTPS-ссылку на MP4, YouTube, VK Видео или RUTUBE.
+      Укажите HTTPS-ссылку на MP4, YouTube, VK Видео или RUTUBE. До {maxVideoUrlLength} байт, например https://example.org/video.mp4.
     </small>
   </>;
 }

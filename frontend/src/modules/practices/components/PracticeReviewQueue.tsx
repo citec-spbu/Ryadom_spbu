@@ -28,6 +28,7 @@ export function PracticeReviewQueue() {
       const response = await fetch(`/api/demo-practices/${encodeURIComponent(id)}`, { method: 'PATCH',
         credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: decision }) });
       if (!response.ok) throw new Error('Не удалось сохранить решение.');
+      window.dispatchEvent(new Event('ryadom:refresh'));
       setItems(current => current.filter(item => item.id !== id));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Ошибка.'); }
     finally { setBusy(null); }

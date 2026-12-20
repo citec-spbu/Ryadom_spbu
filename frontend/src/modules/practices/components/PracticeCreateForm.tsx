@@ -22,7 +22,8 @@ export function PracticeCreateForm({ editing, onSaved, onCancel }: {
   const [videos, setVideos] = useState<{ id: number; url: string }[]>(() => urls.map((url, id) => ({ id, url })));
   const nextVideoId = useRef(urls.length);
   const [kind, setKind] = useState<PracticeKind>(initial?.kind ?? 'breathing');
-  const [duration, setDuration] = useState(initial?.durationMinutes ?? 5);
+  const [durationInput, setDurationInput] = useState(String(initial?.durationMinutes ?? 5));
+  const duration = Number(durationInput);
   const [tags, setTags] = useState(initial?.tags.join(', ') ?? '');
   const [steps, setSteps] = useState(initial?.steps.join('\n') ?? '');
   const [beforeStart, setBeforeStart] = useState(initial?.beforeStart ?? '');
@@ -64,10 +65,11 @@ export function PracticeCreateForm({ editing, onSaved, onCancel }: {
       <p>После одобрения она появится в каталоге практик.</p>
       <Link className="uiButton" href="/practices">Вернуться к практикам</Link>
     </div> : <form className="staffCard staffForm practiceCreateForm" onSubmit={e => void submit(e)}>
-      <label htmlFor="practice-title">Название</label>
-      <input id="practice-title" value={title} onChange={e => setTitle(e.target.value)} required minLength={1} maxLength={120}/>
-      <label htmlFor="practice-summary">Краткое описание</label>
-      <textarea id="practice-summary" value={summary} onChange={e => setSummary(e.target.value)} rows={3} minLength={1} maxLength={600} required />
+      <small>Заполните название, описание, тип, продолжительность и шаги. Одни пробелы не учитываются. Общий размер отправки — до 30 000 байт, включая ссылки и разметку.</small>
+      <label htmlFor="practice-title">Название (1–120 символов)</label>
+      <input id="practice-title" placeholder="Например, дыхание по квадрату" value={title} onChange={e => setTitle(e.target.value)} required minLength={1} maxLength={120}/>
+      <label htmlFor="practice-summary">Краткое описание (1–600 символов)</label>
+      <textarea id="practice-summary" placeholder="Опишите цель упражнения и кому оно подойдёт" value={summary} onChange={e => setSummary(e.target.value)} rows={3} minLength={1} maxLength={600} required />
       {videos.map((video, index) => <div className="staffForm" key={video.id}>
         <VideoUrlField id={`practice-video-${video.id}`} value={video.url}
           onChange={url => setVideos(current => current.map(item => item.id === video.id ? { ...item, url } : item))} />
@@ -83,17 +85,24 @@ export function PracticeCreateForm({ editing, onSaved, onCancel }: {
         {kinds.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
       </select>
       <label htmlFor="practice-duration">Продолжительность, минут</label>
-      <input id="practice-duration" type="number" min={1} max={60} required value={duration}
-        onChange={e => setDuration(e.target.value === '' ? 0 : Number(e.target.value))}/>
-      <label htmlFor="practice-tags">Теги через запятую (не более 8)</label>
+      <input id="practice-duration" type="number" min={1} max={60} required value={durationInput}
+        onChange={e => setDurationInput(e.target.value)}/>
+      <small className={Number.isInteger(duration) && duration >= 1 && duration <= 60 ? undefined : 'staffError'}>Введите целое число от 1 до 60, например 5.</small>
+      <label htmlFor="practice-tags">Теги через запятую (необязательно, до 8 тегов по 32 символа)</label>
       <input id="practice-tags" value={tags} onChange={e => setTags(e.target.value)} placeholder="Тревога, отдых, учёба" minLength={1}/>
-      <label htmlFor="practice-steps">Шаги выполнения (один шаг на строку)</label>
+      {(tagsList.length > 8 || tagsList.some(tag => tag.length > 32)) &&
+        <small role="alert" className="staffError">Сократите список до 8 тегов и каждый тег до 32 символов.</small>}
+      <label htmlFor="practice-steps">Шаги выполнения (от 1 до 16, каждый с новой строки)</label>
       <textarea id="practice-steps" value={steps} onChange={e => setSteps(e.target.value)} rows={7} minLength={1} required
         placeholder={'Сядьте удобно\nОбратите внимание на дыхание\nВернитесь к обычным делам'} />
-      <label htmlFor="practice-before-start">Перед началом (текст автора, необязательно)</label>
+      <small aria-live="polite" className={stepsList.length > 16 || stepsList.some(step => step.length > 600) ? 'staffError' : undefined}>
+        Шагов {stepsList.length} из 16. До 600 символов в каждом. Пустые строки не учитываются.
+        {stepsList.map((step, index) => step.length > 600 ? ` Сократите шаг №${index + 1} на ${step.length - 600} симв.` : '')}
+      </small>
+      <label htmlFor="practice-before-start">Перед началом (необязательно, до 2000 символов)</label>
       <textarea id="practice-before-start" value={beforeStart} onChange={e => setBeforeStart(e.target.value)}
         rows={5} maxLength={2000} minLength={1} />
-      <label htmlFor="practice-important">Важно (текст автора, необязательно)</label>
+      <label htmlFor="practice-important">Важно (необязательно, до 2000 символов)</label>
       <textarea id="practice-important" value={important} onChange={e => setImportant(e.target.value)}
         rows={5} maxLength={2000} minLength={1} />
       {error && <p className="staffError" role="alert">{error}</p>}

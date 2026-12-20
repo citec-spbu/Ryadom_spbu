@@ -13,7 +13,7 @@ export function EventCard({ event, onRegister, onRemove, removeBusy = false, rem
   const [, , day] = event.date.split('-');
   const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'short', timeZone: 'UTC' })
     .format(new Date(`${event.date}T12:00:00Z`)).replace('.', '');
-  return <article className="meetingCard">
+  return <article className="meetingCard" data-notice={'registered' in event && !event.registered ? `event:${event.id}` : undefined}>
     <div className="meetingDateBadge" aria-label={formatEventDate(event.date)}>
       <strong>{day}</strong><span>{monthName}</span>
     </div>
@@ -23,9 +23,13 @@ export function EventCard({ event, onRegister, onRemove, removeBusy = false, rem
       <p className="meetingDetails">{event.address}</p>
       {'invitedCount' in event ? <Attendees event={event} /> : event.registered ? <p>Вы записаны</p>
         : meetingSortKey(event) <= nowInSpbuTimeZone() ? <p>Запись закрыта</p>
-        : onRegister ? <button type="button" className="uiButton" disabled={removeBusy || confirming}
-          onClick={() => onRegister(event.id)}>Записаться</button> : <p>Приглашение</p>}
-      {onRemove && <div className="meetingCardActions">
+        : !onRegister && <p>Приглашение</p>}
+      <div className="meetingCardActions">
+        {'registered' in event && !event.registered && !confirming && onRegister &&
+          meetingSortKey(event) > nowInSpbuTimeZone() &&
+          <button type="button" className="uiButton" disabled={removeBusy}
+            onClick={() => onRegister(event.id)}>Записаться</button>}
+        {onRemove && <>
         {!confirming ? <button type="button" className="uiButtonSecondary" disabled={removeBusy} onClick={() => setConfirming(true)}>{removeLabel}</button>
           : <div className="meetingRemoveConfirm">
             <p>{removeLabel === 'Удалить встречу' ? 'Удалить встречу для всех участников?' : 'registered' in event && event.registered ? 'Отменить ваше участие во встрече?' : 'Отклонить приглашение?'}</p>
@@ -34,7 +38,8 @@ export function EventCard({ event, onRegister, onRemove, removeBusy = false, rem
               <button type="button" className="uiButtonSecondary" disabled={removeBusy} onClick={() => setConfirming(false)}>Отмена</button>
             </div>
           </div>}
-      </div>}
+        </>}
+      </div>
     </div>
   </article>;
 }

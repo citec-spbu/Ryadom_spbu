@@ -242,3 +242,9 @@ func (s *Store) Attendees(ctx context.Context, id, creator string, offset int) (
 	}
 	return items, nil
 }
+
+// OpenInvitationKeys uses the same direct and broadcast audience as ListAssigned.
+// The caller binds the student ID as $1.
+const OpenInvitationKeys = `SELECT 'event:' || e.id::text AS item_key FROM events e` + invitationJoin + `
+	AND NOT COALESCE(p.registered, FALSE)
+	AND e.scheduled_date + e.scheduled_time > (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')`

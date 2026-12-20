@@ -104,16 +104,19 @@ function StaffEvents({ userId }: { userId: string }) {
     {notice && <p className="meetingNotice" role="status">{notice}</p>}
     {showForm && <form onSubmit={e => void submit(e)} className="meetingForm staffCard">
       <h2>Новая встреча</h2>
-      <label htmlFor="meeting-title">Заголовок встречи</label>
+      <label htmlFor="meeting-title">Заголовок встречи (1–160 символов)</label>
       <input required minLength={1} maxLength={160} id="meeting-title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Например, консультация по адаптации" />
       <div className="meetingFormTwo">
-        <div><label htmlFor="meeting-date">Дата</label><input required type="date" id="meeting-date" value={date} onChange={e => setDate(e.target.value)} /></div>
+        <div><label htmlFor="meeting-date">Дата</label><input required type="date" min="2020-01-01" max="2100-12-31" id="meeting-date" value={date} onChange={e => setDate(e.target.value)} /></div>
         <div><label htmlFor="meeting-time">Время (МСК)</label><input required type="time" id="meeting-time" value={time} onChange={e => setTime(e.target.value)} /></div>
       </div>
-      <label htmlFor="meeting-address">Адрес встречи</label>
+      <small>Все поля обязательны. Укажите дату до конца 2100 года и время по Москве, не раньше текущей минуты.</small>
+      <label htmlFor="meeting-address">Адрес встречи (1–300 символов)</label>
       <input required minLength={1} maxLength={300} id="meeting-address" value={address} onChange={e => setAddress(e.target.value)} placeholder="Адрес, аудитория или ссылка на онлайн-встречу" />
       <fieldset className="meetingStudents">
         <legend>Приглашения ({sendToAll ? 'все студенты' : selected.length})</legend>
+        <p className="staffHint">Выберите от 1 до 100 студентов или нажмите «Отправить всем».</p>
+        {!sendToAll && selected.length > 100 && <p role="alert" className="staffError">Уберите лишних студентов или отправьте приглашение всем.</p>}
         <button type="button" className="uiButtonSecondary" disabled={busy}
           aria-pressed={sendToAll} onClick={() => setSendToAll(v => !v)}>
           {sendToAll ? 'Выбрать вручную' : 'Отправить всем'}
@@ -139,7 +142,7 @@ function StaffEvents({ userId }: { userId: string }) {
         {directory === 'ready' && <Pagination {...pagedStudents} onPageChange={pagedStudents.setPage} label="выбор студентов" />}
         </>}
       </fieldset>
-      <button className="uiButton meetingSave" type="submit" disabled={busy || state !== 'ready' || (!sendToAll && !selected.length)}>
+      <button className="uiButton meetingSave" type="submit" disabled={busy || state !== 'ready' || (!sendToAll && (!selected.length || selected.length > 100))}>
         {busy ? 'Сохраняем…' : sendToAll ? 'Создать и отправить всем' : 'Отправить приглашения'}
       </button>
     </form>}

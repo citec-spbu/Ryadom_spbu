@@ -13,7 +13,7 @@ function formatReviewedAt(value: string) {
 
 export function MaterialCard({ material }: { material: MaterialPreview }) {
   return (
-    <Link className="materialCard" href={`/psychoeducation/${material.slug}`}>
+    <Link data-notice={`article:${material.slug}`} className="materialCard" href={`/psychoeducation/${material.slug}`}>
       <div className="materialCover">
         <img
           src={material.imageUrl || generatedCoverUrl(material)}
