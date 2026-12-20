@@ -23,7 +23,25 @@ export function StudentEventReminders() {
       .catch(() => { if (!controller.signal.aborted) setState('error'); });
     return () => controller.abort();
   }, [studentId]);
-  const upcoming = useMemo(() => events.filter(e => meetingSortKey(e) >= nowInSpbuTimeZone()).slice(0, 3), [events]);
+  const [now, setNow] = useState(nowInSpbuTimeZone);
+  useEffect(() => {
+    if (!studentId) return;
+    const timer = setInterval(() => setNow(nowInSpbuTimeZone()), 30000);
+    return () => clearInterval(timer);
+  }, [studentId]);
+  const upcoming = useMemo(() => events.filter(e => meetingSortKey(e) >= now).slice(0, 3), [events, now]);
+  const register = async (id: string) => {
+    setRemovingId(id); setNotice('');
+    try {
+      const response = await fetch(`/api/demo-events/${encodeURIComponent(id)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      if (!response.ok) throw new Error();
+      setEvents(current => current.map(e => e.id === id ? { ...e, registered: true } : e));
+      setNotice('Вы записаны на встречу.');
+    } catch { setNotice('Не удалось записаться. Проверьте, что встреча ещё доступна.'); }
+    finally { setRemovingId(null); }
+  };
   const remove = async (id: string, decline: boolean) => {
     setRemovingId(id); setNotice('');
     try {
@@ -43,6 +61,6 @@ export function StudentEventReminders() {
     {state === 'loading' && <p role="status">Загружаем напоминания…</p>}
     {state === 'error' && <p role="alert">Напоминания временно недоступны.</p>}
     {state === 'ready' && (upcoming.length === 0 ? <p className="staffHint">Предстоящих встреч пока нет.</p>
-      : <div className="meetingRemindersList">{upcoming.map(event => <EventCard key={event.id + String(event.registered)} event={event} onRemove={id => void remove(id, !event.registered)} removeBusy={removingId !== null} removeLabel={event.registered ? 'Отменить участие' : 'Отклонить приглашение'} />)}</div>)}
+      : <div className="meetingRemindersList">{upcoming.map(event => <EventCard key={event.id + String(event.registered)} event={event} onRegister={register} onRemove={id => void remove(id, !event.registered)} removeBusy={removingId !== null} removeLabel={event.registered ? 'Отменить участие' : 'Отклонить приглашение'} />)}</div>)}
   </div>;
 }

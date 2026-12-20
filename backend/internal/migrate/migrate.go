@@ -25,6 +25,7 @@ var migrations = []migration{
 	{version: "000009", upSQL: data.PrivateWallUp},
 	{version: "000010", upSQL: data.JournalEventsUp},
 	{version: "000011", upSQL: data.EventAudienceUp},
+	{version: "000012", upSQL: data.ArticleTagsUp},
 }
 
 func Up(ctx context.Context, db *sql.DB) error {

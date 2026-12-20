@@ -6,7 +6,7 @@ import { RoleGate } from './RoleGate';
 import { Pagination, PAGE_SIZES, usePaginatedItems } from '@/modules/ui/pagination/Pagination';
 
 type Kind = 'article';
-type Item = { id: string; title?: string; body: string; createdAt: string; revision?: number; videoUrl?: string };
+type Item = { tags?: string[]; id: string; title?: string; body: string; createdAt: string; revision?: number; videoUrl?: string };
 export function ReviewQueue({ kind }: { kind: Kind }) {
   const [items, setItems] = useState<Item[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -51,6 +51,7 @@ export function ReviewQueue({ kind }: { kind: Kind }) {
       {item.title && <h2>{item.title}</h2>}
       <small>На проверке · {new Date(item.createdAt).toLocaleDateString('ru-RU')}</small>
       <>
+        {!!item.tags?.length && <p>Теги: {item.tags.join(', ')}</p>}
         <VideoPlayer url={item.videoUrl} title={item.title ?? 'Статья'} />
         <ArticleContent body={item.body} title={item.title} />
       </>

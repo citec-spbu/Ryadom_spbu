@@ -39,6 +39,43 @@ func (r *Router) getPracticeQueue(ctx *fiber.Ctx) error {
 	return ctx.JSON(fiber.Map{"items": items})
 }
 
+func (r *Router) getMyPractices(ctx *fiber.Ctx) error {
+	user, err := r.requireRole(ctx, "consultant")
+	if user == nil || err != nil {
+		return err
+	}
+	if r.practiceWorkflow == nil {
+		return writeError(ctx, fiber.StatusNotFound, "not_found", "Маршрут не найден")
+	}
+	rows, err := r.practiceWorkflow.ListMine(ctx.UserContext(), user.ID)
+	if err != nil {
+		return r.writeServiceError(ctx, err)
+	}
+	items := make([]fiber.Map, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, fiber.Map{
+			"id": row.ID, "createdAt": row.CreatedAt, "status": row.ReviewStatus,
+			"practice": practicesmodel.DetailFromPractice(row.Practice),
+		})
+	}
+	return ctx.JSON(fiber.Map{"items": items})
+}
+
+func (r *Router) deletePractice(ctx *fiber.Ctx) error {
+	user, err := r.requireRole(ctx, "consultant")
+	if user == nil || err != nil {
+		return err
+	}
+	id, err := uuid.Parse(ctx.Params("id"))
+	if err != nil || id.String() != ctx.Params("id") {
+		return writeError(ctx, fiber.StatusBadRequest, "invalid_id", "Некорректный идентификатор практики")
+	}
+	if err := r.practiceWorkflow.DeleteMine(ctx.UserContext(), id.String(), user.ID); err != nil {
+		return r.writeServiceError(ctx, err)
+	}
+	return ctx.JSON(fiber.Map{"id": id.String()})
+}
+
 type practiceDraft struct {
 	VideoURL        *string  `json:"videoUrl"`
 	VideoURLs       []string `json:"videoUrls"`
@@ -84,6 +121,16 @@ func (r *Router) submitPractice(ctx *fiber.Ctx) error {
 	}
 	if len(practice.VideoURLs) > 0 {
 		practice.VideoURL = &practice.VideoURLs[0]
+	}
+	if ctx.Method() == fiber.MethodPatch {
+		id := ctx.Params("id")
+		if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
+			return writeError(ctx, fiber.StatusBadRequest, "invalid_id", "Некорректный идентификатор практики")
+		}
+		if err := r.practiceWorkflow.Revise(ctx.UserContext(), id, user.ID, practice); err != nil {
+			return r.writeServiceError(ctx, err)
+		}
+		return ctx.JSON(fiber.Map{"status": "pending"})
 	}
 	id, err := r.practiceWorkflow.Submit(ctx.UserContext(), user.ID, practice)
 	if err != nil {

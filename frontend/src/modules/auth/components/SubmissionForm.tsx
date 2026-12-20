@@ -3,12 +3,15 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { RoleGate } from './RoleGate';
 import { hasValidArticleVideos } from '@/modules/education/lib/article-video';
+import { ArticleTagsField } from './ArticleTagsField';
+import { parseArticleTags } from '@/modules/education/lib/article-tags';
 import { ArticleBodyField } from './ArticleBodyField';
 
 type SubmissionType = 'wall' | 'article';
 export function SubmissionForm({ kind, onSubmitted }: { kind: SubmissionType; onSubmitted?: () => void }) {
   const isWall = kind === 'wall';
   const [title, setTitle] = useState('');
+  const [tagInput, setTagInput] = useState('');
   const [body, setBody] = useState('');
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -22,11 +25,13 @@ export function SubmissionForm({ kind, onSubmitted }: { kind: SubmissionType; on
       setError('Проверьте ссылки в блоках видео.');
       return;
     }
+    const tags = parseArticleTags(tagInput);
+    if (!tags) { setError('Укажите до 8 тегов по 32 символа каждый.'); return; }
     setBusy(true); setError('');
     try {
       const response = await fetch(`/api/demo-content/${kind}`, {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, body }),
+        body: JSON.stringify({ title, body, tags: isWall ? undefined : tags }),
       });
       if (!response.ok) throw new Error(response.status === 403 ? 'Недостаточно прав для отправки.' : 'Не удалось отправить текст.');
       setSent(true);
@@ -39,6 +44,7 @@ export function SubmissionForm({ kind, onSubmitted }: { kind: SubmissionType; on
       {sent ? <div className="staffCard" role="status"><h2>{isWall ? 'Запись сохранена' : 'Отправлено на проверку'}</h2><p>{isWall ? 'Сейчас запись видна только вам. В дневнике можно отправить её психологу.' : 'Статья направлена на рецензирование и пока не опубликована.'}</p><Link className="uiButton" href={isWall ? '/wall' : '/psychoeducation'}>Вернуться в раздел</Link></div> :
       <form className="staffCard staffForm" onSubmit={event => void submit(event)} noValidate>
         {!isWall && <><label htmlFor="submission-title">Название статьи</label><input id="submission-title" value={title} onChange={event => setTitle(event.target.value)} minLength={1} maxLength={160} required aria-describedby="submission-title-help"/><small id="submission-title-help">От 1 до 160 символов</small></>}
+        {!isWall && <ArticleTagsField id="submission-tags" value={tagInput} onChange={setTagInput} />}
         {isWall ? <>
           <label htmlFor="submission-body">Что вы хотите оставить здесь?</label>
           <textarea id="submission-body" value={body} onChange={event => setBody(event.target.value)} minLength={1} maxLength={5000} required rows={9} placeholder="Расскажите о том, что вас беспокоит, без личных данных…" />

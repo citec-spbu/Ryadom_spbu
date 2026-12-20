@@ -12,13 +12,15 @@ export const isPsychoDemoEnabled = (): boolean =>
 
 const articles: readonly MaterialDetail[] = bundledArticles;
 
-type ApprovedArticle = Readonly<{ id: string; title?: string; body: string; authorName?: string; videoUrl?: string }>;
+const knownTags = new Map(articles.flatMap(article => article.tags.map(tag => [tag.name.toLowerCase(), tag] as const)));
+
+type ApprovedArticle = Readonly<{ id: string; title?: string; body: string; authorName?: string; tags?: string[]; videoUrl?: string }>;
 
 const articleSummary = (body: string) => articleText(body).replace(/\s+/g, ' ').trim().slice(0, 200);
 
 /** Map reviewed submissions to ordinary catalog articles. */
 export function toDemoArticles(submissions: readonly ApprovedArticle[]): MaterialDetail[] {
-  return submissions.map(({ id, title, body, authorName, videoUrl }) => ({
+  return submissions.map(({ id, title, body, authorName, videoUrl, tags = [] }) => ({
     slug: `article-${id}`,
     title: title ?? '',
     summary: articleSummary(body),
@@ -33,7 +35,10 @@ export function toDemoArticles(submissions: readonly ApprovedArticle[]): Materia
     durationMinutes: Math.max(1, Math.ceil(articleText(body).length / 900)),
     contentWarning: null,
     category: { slug: 'user-articles', name: 'Авторские статьи' },
-    tags: [],
+    tags: tags.map(name => {
+      const key = name.toLowerCase();
+      return knownTags.get(key) ?? { name, slug: 'tag-' + [...key].map(c => c.codePointAt(0)!.toString(16)).join('-') };
+    }),
     author: authorName,
     sources: [],
   }));

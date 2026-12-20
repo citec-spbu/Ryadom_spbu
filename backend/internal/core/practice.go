@@ -50,9 +50,10 @@ type PracticeListOptions struct {
 
 // PracticeSubmission содержит данные, необходимые для очереди рецензирования.
 type PracticeSubmission struct {
-	ID        string    `gorm:"column:submission_id"`
-	CreatedAt time.Time `gorm:"column:submitted_at"`
-	Practice  `gorm:"embedded"`
+	ReviewStatus string    `gorm:"column:review_status"`
+	ID           string    `gorm:"column:submission_id"`
+	CreatedAt    time.Time `gorm:"column:submitted_at"`
+	Practice     `gorm:"embedded"`
 }
 
 func (Practice) TableName() string {

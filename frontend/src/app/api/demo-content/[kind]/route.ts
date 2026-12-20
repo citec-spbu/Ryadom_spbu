@@ -1,3 +1,4 @@
+import { normalizeArticleTags } from '@/modules/education/lib/article-tags';
 import { NextRequest, NextResponse } from 'next/server';
 import { backendAuthEnabled, backendAuthError, backendContentPath, forwardBackendAuth } from '@/modules/auth/server/backend-auth';
 import { demoEnabled, getDemoUser, listDemoUsers } from '@/modules/auth/server/demo-auth';
@@ -60,8 +61,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (body.length < 1 || body.length > 5000 || (kind === 'article' && (title.length < 1 || title.length > 160))) {
     return NextResponse.json({ error: 'invalid_content' }, { status: 400 });
   }
+  const tags = kind === 'article' && 'tags' in data ? normalizeArticleTags(data.tags) : undefined;
+  if (tags === null) return NextResponse.json({ error: 'invalid_tags' }, { status: 400 });
   const videoUrl = kind === 'article' ? data.videoUrl : undefined;
   if (!isOptionalVideoUrl(videoUrl) || (kind === 'article' && !hasValidArticleVideos(body))) return NextResponse.json({ error: 'invalid_video_url' }, { status: 400 });
-  const item = await createSubmission(kind, user, title, body, videoUrl?.trim() || undefined);
+  const item = await createSubmission(kind, user, title, body, videoUrl?.trim() || undefined, tags);
   return NextResponse.json({ id: item.id, status: kind === 'article' ? item.status : undefined }, { status: 201, headers });
 }

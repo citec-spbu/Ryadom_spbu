@@ -108,3 +108,22 @@ export function decidePractice(id: string, status: 'approved' | 'rejected'): Pro
     return record;
   });
 }
+
+export async function listMyPractices(authorId: string) {
+  return (await readAll()).filter(item => item.authorId === authorId)
+    .map(({ id, status, practice, createdAt }) => ({ id, status, practice, createdAt }));
+}
+
+export function changeMyPractice(id: string, authorId: string, draft: PracticeDraft | null) {
+  return serialize(async () => {
+    const all = await readAll();
+    const index = all.findIndex(item => item.id === id && item.authorId === authorId);
+    if (index < 0) return false;
+    const previous = all[index];
+    if (draft === null) all.splice(index, 1);
+    else all[index] = { ...previous, id: randomUUID(), status: 'pending',
+      practice: { ...draft, slug: previous.practice.slug } };
+    await persist(all);
+    return true;
+  });
+}

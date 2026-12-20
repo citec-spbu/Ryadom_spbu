@@ -17,5 +17,5 @@ export function PsychoeducationCreateAction() {
 
 /** Practice action is inside its catalog, not in the shared sidebar. */
 export function PracticeCreateAction() {
-  return <div className="authContextAction"><RoleLink role="consultant" href="/practices/create">Добавить практику</RoleLink></div>;
+  return <div className="authContextAction"><RoleLink role="consultant" href="/practices/create">Добавить практику</RoleLink><RoleLink role="consultant" href="/practices/mine" secondary>Мои практики</RoleLink></div>;
 }

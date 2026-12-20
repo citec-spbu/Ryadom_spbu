@@ -22,6 +22,7 @@ type submissionsController struct {
 }
 
 type submissionResponse struct {
+	Tags       []string  `json:"tags,omitempty"`
 	ID         string    `json:"id"`
 	Kind       string    `json:"kind,omitempty"`
 	AuthorID   string    `json:"authorId,omitempty"`
@@ -83,6 +84,7 @@ func (c *submissionsController) list(ctx *fiber.Ctx) error {
 		response.Status = item.Status
 		if kind == "article" {
 			response.Title = item.Title
+			response.Tags = item.Tags
 			response.VideoURL = item.VideoURL
 			response.AuthorID = item.AuthorID
 			response.AuthorName = item.AuthorName
@@ -131,7 +133,11 @@ func (c *submissionsController) create(ctx *fiber.Ctx) error {
 		}
 	}
 
-	id, err := c.store.Create(ctx.UserContext(), kind, user.ID, title, body, videoURL)
+	tags, valid := submissionTags(input)
+	if !valid {
+		return invalidSubmissionContent(ctx)
+	}
+	id, err := c.store.Create(ctx.UserContext(), kind, user.ID, title, body, videoURL, tags)
 	if err != nil {
 		return c.router.writeServiceError(ctx, err)
 	}
@@ -155,8 +161,9 @@ func (c *submissionsController) update(ctx *fiber.Ctx) error {
 	_, editsTitle := input["title"]
 	_, editsBody := input["body"]
 	rawVideo, editsVideo := input["videoUrl"]
+	_, editsTags := input["tags"]
 	_, reviews := input["status"]
-	editsContent := editsTitle || editsBody || (kind == "article" && editsVideo)
+	editsContent := editsTitle || editsBody || (kind == "article" && (editsVideo || editsTags))
 	if editsContent && reviews {
 		return writeError(ctx, fiber.StatusBadRequest, "invalid_request", "Используйте отдельный запрос для редактирования или проверки")
 	}
@@ -172,7 +179,11 @@ func (c *submissionsController) update(ctx *fiber.Ctx) error {
 		if !valid || !validArticleVideos(body) {
 			return invalidVideoURL(ctx)
 		}
-		err = c.store.ReviseArticle(ctx.UserContext(), id, user.ID, title, body, videoURL, editsVideo)
+		tags, valid := submissionTags(input)
+		if !valid {
+			return invalidSubmissionContent(ctx)
+		}
+		err = c.store.ReviseArticle(ctx.UserContext(), id, user.ID, title, body, videoURL, editsVideo, tags)
 		return c.changeResponse(ctx, id, "pending", err)
 	}
 
@@ -273,4 +284,31 @@ func submissionForbidden(ctx *fiber.Ctx) error {
 
 func invalidSubmissionContent(ctx *fiber.Ctx) error {
 	return writeError(ctx, fiber.StatusBadRequest, "invalid_content", "Проверьте заголовок и текст записи")
+}
+
+// nil means keep existing tags on PATCH. An empty array explicitly clears them.
+func submissionTags(input map[string]any) ([]string, bool) {
+	raw, exists := input["tags"]
+	if !exists {
+		return nil, true
+	}
+	values, ok := raw.([]any)
+	if !ok || len(values) > 8 {
+		return nil, false
+	}
+	tags := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, v := range values {
+		name, ok := v.(string)
+		name = strings.TrimSpace(name)
+		if !ok || !practiceTextFits(name, 1, 32) || strings.ContainsAny(name, ",\r\n\x00") {
+			return nil, false
+		}
+		key := strings.ToLower(name)
+		if !seen[key] {
+			tags = append(tags, name)
+			seen[key] = true
+		}
+	}
+	return tags, true
 }

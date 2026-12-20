@@ -16,6 +16,9 @@ type PracticesService interface {
 
 // PracticeWorkflowStore хранит отправленные практики и публикует их при одобрении.
 type PracticeWorkflowStore interface {
+	ListMine(ctx context.Context, authorID string) ([]PracticeSubmission, error)
+	Revise(ctx context.Context, id, authorID string, practice Practice) error
+	DeleteMine(ctx context.Context, id, authorID string) error
 	ListPending(ctx context.Context) ([]PracticeSubmission, error)
 	Submit(ctx context.Context, authorID string, practice Practice) (string, error)
 	Decide(ctx context.Context, id, reviewerID, status string) error

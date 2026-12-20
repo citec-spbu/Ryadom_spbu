@@ -85,3 +85,33 @@ test('SSO is smaller on desktop, locale removed, and psychoeducation chips match
   assert.ok(font(psycho)); assert.ok(font(practices));
   assert.match(psycho, /\.filterLabel\s*\{[^}]*font-size:\s*14px/s);
 });
+
+test('article tags and multiline text survive review and re-publication', async () => {
+  const { parseArticleTags, normalizeArticleTags } = await import('../src/modules/education/lib/article-tags.ts');
+  const { toDemoArticles, getDemoList } = await import('../src/modules/education/mock/demo.ts');
+  const previous = process.cwd();
+  const directory = await mkdtemp(path.join(tmpdir(), 'ryadom-tags-'));
+  try {
+    process.chdir(directory);
+    const tags = parseArticleTags(' Стресс, стресс, Мой тег, ');
+    assert.deepEqual(tags, ['Стресс', 'Мой тег']);
+    assert.equal(normalizeArticleTags([null]), null);
+    const body = '<strong>Раз\nДва</strong>\n\n> Три\n> Четыре';
+    const { id } = await createSubmission('article', a, 'Тест', body, undefined, tags);
+    assert.deepEqual((await listForReview('article'))[0].tags, tags);
+    await reviewSubmission('article', id, 'approved');
+    const articles = toDemoArticles(await listApprovedArticles());
+    assert.equal(articles[0].body, body);
+    assert.deepEqual(articles[0].tags.map(tag => tag.name), tags);
+    assert.equal(articles[0].tags[0].slug, 'stress');
+    assert.equal(getDemoList(new URLSearchParams({ tags: articles[0].tags[1].slug }), articles).total, 1);
+    await reviseOwnArticle(a, id, 'Новое название', body);
+    assert.deepEqual((await listForReview('article'))[0].tags, tags);
+    await reviseOwnArticle(a, id, 'Новое название', body, undefined, []);
+    await reviewSubmission('article', id, 'approved');
+    assert.deepEqual((await listApprovedArticles())[0].tags, []);
+  } finally {
+    process.chdir(previous);
+    await rm(directory, { recursive: true, force: true });
+  }
+});

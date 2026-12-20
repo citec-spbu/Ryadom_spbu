@@ -5,22 +5,28 @@ import { VideoUrlField } from '@/modules/video/VideoUrlField';
 import { isOptionalVideoUrl } from '@/modules/video/source';
 import { RoleGate } from '@/modules/auth/components/RoleGate';
 import { practiceKindLabels } from '../lib/kinds';
-import type { PracticeKind } from '../model/types';
+import type { Practice, PracticeKind } from '../model/types';
 
 const kinds = Object.entries(practiceKindLabels) as [PracticeKind, string][];
 const lines = (value: string) => value.split('\n').map(s => s.trim()).filter(Boolean);
 
-export function PracticeCreateForm() {
-  const [title, setTitle] = useState('');
-  const [summary, setSummary] = useState('');
-  const [videos, setVideos] = useState<{ id: number; url: string }[]>([]);
-  const nextVideoId = useRef(0);
-  const [kind, setKind] = useState<PracticeKind>('breathing');
-  const [duration, setDuration] = useState(5);
-  const [tags, setTags] = useState('');
-  const [steps, setSteps] = useState('');
-  const [beforeStart, setBeforeStart] = useState('');
-  const [important, setImportant] = useState('');
+export function PracticeCreateForm({ editing, onSaved, onCancel }: {
+  editing?: { id: string; practice: Practice };
+  onSaved?: () => void;
+  onCancel?: () => void;
+} = {}) {
+  const initial = editing?.practice;
+  const urls = initial?.videoUrls?.length ? initial.videoUrls : initial?.videoUrl ? [initial.videoUrl] : [];
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [summary, setSummary] = useState(initial?.summary ?? '');
+  const [videos, setVideos] = useState<{ id: number; url: string }[]>(() => urls.map((url, id) => ({ id, url })));
+  const nextVideoId = useRef(urls.length);
+  const [kind, setKind] = useState<PracticeKind>(initial?.kind ?? 'breathing');
+  const [duration, setDuration] = useState(initial?.durationMinutes ?? 5);
+  const [tags, setTags] = useState(initial?.tags.join(', ') ?? '');
+  const [steps, setSteps] = useState(initial?.steps.join('\n') ?? '');
+  const [beforeStart, setBeforeStart] = useState(initial?.beforeStart ?? '');
+  const [important, setImportant] = useState(initial?.important ?? '');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
@@ -37,16 +43,18 @@ export function PracticeCreateForm() {
     if (!valid || busy) return;
     setBusy(true); setError('');
     try {
-      const response = await fetch('/api/demo-practices', { method: 'POST', credentials: 'same-origin',
+      const response = await fetch(editing ? `/api/demo-practices/${encodeURIComponent(editing.id)}/mine` : '/api/demo-practices', {
+        method: editing ? 'PATCH' : 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
           title: title.trim(), summary: summary.trim(), kind, durationMinutes: duration,
-          tags: tagsList, steps: stepsList, boundaries: [],
+          tags: tagsList, steps: stepsList, boundaries: initial?.boundaries ?? [],
           beforeStart: beforeStart.trim(), important: important.trim(),
           videoUrls: videos.map(video => video.url.trim()).filter(Boolean),
         }) });
       if (response.status === 413) throw new Error('Практика слишком большая. Сократите текст или количество ссылок.');
       if (!response.ok) throw new Error(response.status === 403 ? 'Недостаточно прав.' : 'Не удалось отправить практику.');
-      setSent(true);
+      if (editing) onSaved?.();
+      else setSent(true);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Ошибка отправки.'); }
     finally { setBusy(false); }
   }
@@ -90,6 +98,7 @@ export function PracticeCreateForm() {
         rows={5} maxLength={2000} minLength={1} />
       {error && <p className="staffError" role="alert">{error}</p>}
       <button className="uiButton" type="submit" disabled={!valid || busy}>{busy ? 'Отправляем…' : 'Отправить на рецензирование'}</button>
+      {onCancel && <button className="uiButtonSecondary" type="button" disabled={busy} onClick={onCancel}>Отмена</button>}
     </form>}
   </RoleGate>;
 }

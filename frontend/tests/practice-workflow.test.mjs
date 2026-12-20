@@ -116,3 +116,35 @@ test('маршруты назначения и рецензирования пр
   assert.match(review, /hasRole\(user, 'reviewer'\)/);
   assert.match(creation, /parsePracticeDraft\(data\)/);
 });
+
+test('Only the author can edit or remove a practice and edits require fresh review', async () => {
+  const { PAGE_SIZES, paginate } = await import("../src/modules/ui/pagination/model.ts");
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ryadom-practices-'));
+  try {
+    const { changeMyPractice, decidePractice, listMyPractices, listPublishedPractices, submitPractice } =
+      await loadTs('src/modules/practices/server/demo-practices.ts', { '../lib/kinds': { practiceKindLabels: kindLabels } }, directory);
+    const draft = { kind: 'breathing', title: 'Дыхание', summary: 'Описание',
+      durationMinutes: 5, tags: ['Сон'], steps: ['Вдох'], boundaries: [] };
+    const { id, practice } = await submitPractice('author', draft);
+    await decidePractice(id, 'approved');
+    assert.equal((await listMyPractices('other')).length, 0);
+    assert.equal(await changeMyPractice(id, 'other', draft), false);
+    assert.equal(await changeMyPractice(id, 'other', null), false);
+    assert.equal(await changeMyPractice(id, 'author', { ...draft, tags: ['Отдых'] }), true);
+    assert.equal((await listPublishedPractices()).length, 0);
+    const [updated] = await listMyPractices('author');
+    assert.equal(updated.status, 'pending');
+    assert.equal(updated.practice.slug, practice.slug);
+    assert.equal(await decidePractice(id, 'approved'), null);
+    await decidePractice(updated.id, 'approved');
+    assert.deepEqual(Array.from((await listPublishedPractices())[0].tags), ['Отдых']);
+    assert.equal(await changeMyPractice(updated.id, 'author', null), true);
+    assert.equal((await listPublishedPractices()).length, 0);
+    for (let i = 0; i < 7; i++) await submitPractice('author', draft);
+    const items = await listMyPractices('author');
+    assert.equal(paginate(items, 1, PAGE_SIZES.staff).pageItems.length, 6);
+    assert.equal(paginate(items, 2, PAGE_SIZES.staff).pageItems.length, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

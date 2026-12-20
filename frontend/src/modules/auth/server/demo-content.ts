@@ -11,6 +11,7 @@ export interface DemoSubmission {
   id: string;
   kind: Kind;
   title?: string;
+  tags?: string[];
   videoUrl?: string;
   body: string;
   authorId: string;
@@ -76,11 +77,11 @@ export function commentEntry(user: CurrentUser, id: string, comment: string) {
 }
 
 /** Published demo articles, never exposing their authors' account identifiers. */
-export async function listApprovedArticles(): Promise<Array<Pick<DemoSubmission, 'id' | 'title' | 'body' | 'authorName' | 'videoUrl'>>> {
+export async function listApprovedArticles(): Promise<Array<Pick<DemoSubmission, 'id' | 'title' | 'body' | 'authorName' | 'videoUrl' | 'tags'>>> {
   return (await readAll())
     .filter(item => item.kind === 'article' && item.status === 'approved')
-    .map(({ id, title, body, authorName, authorId, videoUrl }) => ({
-      id, title, body, videoUrl,
+    .map(({ id, title, body, authorName, authorId, videoUrl, tags }) => ({
+      id, title, body, videoUrl, tags,
       authorName: authorName ?? surnameFirst(DEMO_USERS.find(user => user.id === authorId)?.displayName ?? ''),
     }));
 }
@@ -91,13 +92,14 @@ export async function listOwnArticles(user: CurrentUser): Promise<DemoSubmission
 }
 
 /** Editing an approved article withdraws it from the public catalog until re-approval. */
-export function reviseOwnArticle(user: CurrentUser, id: string, title: string, body: string, videoUrl?: string | null): Promise<DemoSubmission | null> {
+export function reviseOwnArticle(user: CurrentUser, id: string, title: string, body: string, videoUrl?: string | null, tags?: string[]): Promise<DemoSubmission | null> {
   return serialize(async () => {
     const all = await readAll();
     const article = all.find(item => item.id === id && item.kind === 'article' && item.authorId === user.id);
     if (!article) return null;
     article.title = title;
     article.body = body;
+    if (tags !== undefined) article.tags = tags;
     if (videoUrl !== undefined) article.videoUrl = videoUrl ?? undefined;
     article.status = 'pending';
     article.authorName = surnameFirst(user.displayName);
@@ -121,12 +123,13 @@ export function deleteOwnArticle(user: CurrentUser, id: string): Promise<boolean
 export async function listForReview(kind: Kind): Promise<DemoSubmission[]> {
   return (await readAll()).filter(x => kind === 'article' && x.kind === kind && x.status === 'pending');
 }
-export function createSubmission(kind: Kind, user: CurrentUser, title: string, body: string, videoUrl?: string): Promise<DemoSubmission> {
+export function createSubmission(kind: Kind, user: CurrentUser, title: string, body: string, videoUrl?: string, tags?: string[]): Promise<DemoSubmission> {
   return serialize(async () => {
     const item: DemoSubmission = {
       id: randomUUID(), kind, authorId: user.id,
       authorName: kind === 'article' ? surnameFirst(user.displayName) : undefined,
       title: kind === 'article' ? title : undefined, body,
+      tags: kind === 'article' ? tags : undefined,
       videoUrl: kind === 'article' ? videoUrl : undefined,
       status: 'pending', createdAt: new Date().toISOString(),
     };

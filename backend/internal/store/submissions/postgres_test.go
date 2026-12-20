@@ -97,7 +97,7 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	assertEntries(reviewer, true, 1, "answered", "Ответ")
 
 	videoURL := "https://media.example.org/intro.mp4"
-	id, err := store.Create(ctx, "article", author, "Заголовок", "Первая редакция", &videoURL)
+	id, err := store.Create(ctx, "article", author, "Заголовок", "Первая редакция", &videoURL, []string{"Стресс", "Мой тег"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +122,23 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	if err := store.Review(ctx, "article", id, author, "approved", 1); err != nil {
 		t.Fatalf("self-approval returned %v", err)
 	}
+	assertTags := func(want string) {
+		t.Helper()
+		var got string
+		err := db.QueryRowContext(ctx, `SELECT COALESCE(string_agg(t.slug,',' ORDER BY t.slug),'') FROM material_tags t JOIN material_tag_links l ON l.tag_id=t.id JOIN materials m ON m.id=l.material_id WHERE m.slug=$1`, "article-"+id).Scan(&got)
+		if err != nil || got != want {
+			t.Fatalf("tags %q, want %q (%v)", got, want, err)
+		}
+	}
+	assertTags("stress,tag-e657765ed13943ce382019c7d508c704")
 	assertPublicArticle("Первая редакция", "test-author", videoURL)
 	if err := store.Review(ctx, "article", id, reviewer, "rejected", 1); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("repeat review returned %v", err)
 	}
-	if err := store.ReviseArticle(ctx, id, reviewer, "Чужая статья", "Чужая редакция", nil, false); !errors.Is(err, sql.ErrNoRows) {
+	if err := store.ReviseArticle(ctx, id, reviewer, "Чужая статья", "Чужая редакция", nil, false, nil); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("edit by non-owner returned %v", err)
 	}
-	if err := store.ReviseArticle(ctx, id, author, "Новый заголовок", "Новая редакция", nil, false); err != nil {
+	if err := store.ReviseArticle(ctx, id, author, "Новый заголовок", "Новая редакция", nil, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertPublicArticle("", "", "")
@@ -144,13 +153,15 @@ func TestPostgresPublicationLifecycle(t *testing.T) {
 	if err := store.Review(ctx, "article", id, reviewer, "approved", queue[0].Revision); err != nil {
 		t.Fatal(err)
 	}
+	assertTags("stress,tag-e657765ed13943ce382019c7d508c704")
 	assertPublicArticle("Новая редакция", "test-reviewer", videoURL)
-	if err := store.ReviseArticle(ctx, id, author, "Новый заголовок", "Новая редакция", nil, true); err != nil {
+	if err := store.ReviseArticle(ctx, id, author, "Новый заголовок", "Новая редакция", nil, true, []string{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Review(ctx, "article", id, reviewer, "approved", 3); err != nil {
 		t.Fatal(err)
 	}
+	assertTags("")
 	assertPublicArticle("Новая редакция", "test-reviewer", "")
 	if err := store.DeleteArticle(ctx, id, author); err != nil {
 		t.Fatal(err)

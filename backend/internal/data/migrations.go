@@ -38,3 +38,6 @@ var JournalEventsUp string
 
 //go:embed 000011_event_audience.up.sql
 var EventAudienceUp string
+
+//go:embed 000012_article_tags.up.sql
+var ArticleTagsUp string

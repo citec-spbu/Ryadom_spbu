@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { backendAuthEnabled, forwardBackendAuth } from '@/modules/auth/server/backend-auth';
 import { demoEnabled, getDemoUser } from '@/modules/auth/server/demo-auth';
 import { hasRole } from '@/modules/auth/model/types';
-import { listPendingPractices, listPublishedPractices, parsePracticeDraft, submitPractice } from '@/modules/practices/server/demo-practices';
+import { listMyPractices, listPendingPractices, listPublishedPractices, parsePracticeDraft, submitPractice } from '@/modules/practices/server/demo-practices';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store' };
@@ -15,6 +15,11 @@ export async function GET(req: NextRequest) {
     return forwardBackendAuth(req, '/api/v1/practices', search);
   }
   if (!demoEnabled()) return NextResponse.json({ error: 'demo_disabled' }, { status: 503, headers });
+  if (req.nextUrl.searchParams.get('view') === 'mine') {
+    const user = await getDemoUser();
+    if (!user || !hasRole(user, 'consultant')) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers });
+    return NextResponse.json({ items: await listMyPractices(user.id) }, { headers });
+  }
   if (req.nextUrl.searchParams.get('view') === 'queue') {
     const user = await getDemoUser();
     if (!hasRole(user, 'reviewer')) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers });

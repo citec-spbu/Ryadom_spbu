@@ -83,6 +83,8 @@ func (r *Router) initRoutes() {
 		v1.Get("/practices/:slug", r.getPracticeBySlug)
 		if r.practiceWorkflow != nil && r.auth != nil {
 			v1.Post("/practices", r.authRequest, r.submitPractice)
+			v1.Patch("/practices/:id/mine", r.authRequest, r.submitPractice)
+			v1.Delete("/practices/:id/mine", r.authRequest, r.deletePractice)
 			v1.Patch("/practices/:id", r.authRequest, r.decidePractice)
 		}
 	}

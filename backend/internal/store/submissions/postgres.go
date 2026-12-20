@@ -3,6 +3,7 @@ package submissions
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 var ErrStaleRevision = errors.New("article changed since it was opened for review")
 
 type Submission struct {
+	Tags       []string
 	ID         string
 	Kind       string
 	AuthorID   string
@@ -36,7 +38,7 @@ func New(db *sql.DB) *Store {
 func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submission, error) {
 	query := `
 		SELECT s.id::text, s.kind, s.author_id::text, u.display_name, COALESCE(s.title, ''),
-		       s.body, s.video_url, s.status, s.created_at, s.revision
+		       s.body, s.video_url, s.status, s.created_at, s.revision, s.tags
 		FROM content_submissions s JOIN auth_users u ON u.id = s.author_id
 		WHERE s.kind = $1`
 	args := []any{kind}
@@ -59,8 +61,12 @@ func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submissi
 	items := make([]Submission, 0)
 	for rows.Next() {
 		var item Submission
+		var tags []byte
 		if err := rows.Scan(&item.ID, &item.Kind, &item.AuthorID, &item.AuthorName,
-			&item.Title, &item.Body, &item.VideoURL, &item.Status, &item.CreatedAt, &item.Revision); err != nil {
+			&item.Title, &item.Body, &item.VideoURL, &item.Status, &item.CreatedAt, &item.Revision, &tags); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(tags, &item.Tags); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -68,16 +74,27 @@ func (s *Store) List(ctx context.Context, kind, view, userID string) ([]Submissi
 	return items, rows.Err()
 }
 
-func (s *Store) Create(ctx context.Context, kind, userID, title, body string, videoURL *string) (string, error) {
+func (s *Store) Create(ctx context.Context, kind, userID, title, body string, videoURL *string, tags []string) (string, error) {
+	if tags == nil {
+		tags = []string{}
+	}
+	encoded, err := json.Marshal(tags)
+	if err != nil {
+		return "", err
+	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO content_submissions (kind, author_id, title, body, video_url)
-		VALUES ($1, $2::bigint, NULLIF($3, ''), $4, $5) RETURNING id::text`,
-		kind, userID, title, body, videoURL).Scan(&id)
+	err = s.db.QueryRowContext(ctx, `
+		INSERT INTO content_submissions (kind, author_id, title, body, video_url, tags)
+		VALUES ($1, $2::bigint, NULLIF($3, ''), $4, $5, $6::jsonb) RETURNING id::text`,
+		kind, userID, title, body, videoURL, encoded).Scan(&id)
 	return id, err
 }
 
-func (s *Store) ReviseArticle(ctx context.Context, id, userID, title, body string, videoURL *string, replaceVideo bool) error {
+func (s *Store) ReviseArticle(ctx context.Context, id, userID, title, body string, videoURL *string, replaceVideo bool, tags []string) error {
+	encoded, err := json.Marshal(tags)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -88,9 +105,9 @@ func (s *Store) ReviseArticle(ctx context.Context, id, userID, title, body strin
 	err = tx.QueryRowContext(ctx, `
 		UPDATE content_submissions
 		SET title = $3, body = $4, status = 'pending', reviewed_by = NULL, reviewed_at = NULL,
-		    revision = revision + 1, video_url = CASE WHEN $5 THEN $6 ELSE video_url END
+		    revision = revision + 1, video_url = CASE WHEN $5 THEN $6 ELSE video_url END, tags = COALESCE(NULLIF($7::jsonb, 'null'::jsonb), tags)
 		WHERE id = $1::uuid AND kind = 'article' AND author_id = $2::bigint
-		RETURNING material_id`, id, userID, title, body, replaceVideo, videoURL).Scan(&materialID)
+		RETURNING material_id`, id, userID, title, body, replaceVideo, videoURL, encoded).Scan(&materialID)
 	if err != nil {
 		return err
 	}
@@ -163,6 +180,9 @@ func (s *Store) Review(ctx context.Context, kind, id, reviewerID, status string,
 		if err := publishArticle(ctx, tx, id, reviewerID, item, reviewedAt, materialID); err != nil {
 			return err
 		}
+		if err := publishTags(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -212,5 +232,28 @@ func publishArticle(
 		return err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE content_submissions SET material_id = $2 WHERE id = $1::uuid", id, newMaterialID)
+	return err
+}
+
+// Replace the public links within the same transaction as the reviewed revision.
+func publishTags(ctx context.Context, tx *sql.Tx, id string) error {
+	if _, err := tx.ExecContext(ctx, `
+ DELETE FROM material_tag_links WHERE material_id =
+ (SELECT material_id FROM content_submissions WHERE id=$1::uuid)`, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+ WITH names AS (
+ SELECT s.material_id, tag.name FROM content_submissions s,
+ jsonb_array_elements_text(s.tags) AS tag(name) WHERE s.id=$1::uuid
+ ), resolved AS (
+ SELECT name, COALESCE((SELECT slug FROM material_tags t WHERE lower(t.name)=lower(n.name) ORDER BY id LIMIT 1),
+ 'tag-' || md5(lower(name))) AS slug FROM names n
+ ), saved AS (
+ INSERT INTO material_tags(slug,name) SELECT DISTINCT ON (slug) slug,name FROM resolved ORDER BY slug,name
+ ON CONFLICT(slug) DO UPDATE SET slug=EXCLUDED.slug RETURNING id
+ )
+ INSERT INTO material_tag_links(material_id,tag_id)
+ SELECT s.material_id,saved.id FROM content_submissions s CROSS JOIN saved WHERE s.id=$1::uuid`, id)
 	return err
 }

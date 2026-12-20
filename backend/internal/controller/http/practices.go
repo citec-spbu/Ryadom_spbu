@@ -11,6 +11,9 @@ import (
 
 func (r *Router) getPractices(ctx *fiber.Ctx) error {
 	switch ctx.Query("view") {
+	case "mine":
+		ctx.Set("Cache-Control", "no-store")
+		return r.getMyPractices(ctx)
 	case "queue":
 		ctx.Set("Cache-Control", "no-store")
 		return r.getPracticeQueue(ctx)
